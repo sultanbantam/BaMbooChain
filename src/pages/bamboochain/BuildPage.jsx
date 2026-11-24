@@ -3,8 +3,10 @@ import { Home, Zap, Layers, PencilRuler, Box, HardHat, FileCheck, Banknote, Cloc
 import { DESIGNS } from '../../data/designs';
 import ConstructionCheckout from '../../components/ConstructionCheckout';
 import BackButton from '../../components/BackButton';
+import { useAuth } from '../../context/AuthContext';
 
 const BuildPage = () => {
+  const { user, spendBmc } = useAuth();
   const [isGenerating, setIsGenerating] = useState(false);
   const [showResult, setShowResult] = useState(false);
   const [selectedDesign, setSelectedDesign] = useState(null);
@@ -27,11 +29,14 @@ const BuildPage = () => {
     setFormInputs(prev => ({ ...prev, [name]: value }));
   };
 
-  const handleUnlockPremium = () => {
-    alert("💸 Transaksi 10 BMC Berhasil! Akses Premium Aktif.");
-    setIsPremium(true);
-    localStorage.setItem('bambu_is_premium', 'true');
-    setShowPaywall(false);
+  const handleUnlockPremium = async () => {
+    const ok = await spendBmc(10, 'Akses Premium Bamboo Build 5.0', 'BuildPremium');
+    if (ok) {
+      alert("💸 Transaksi 10 BMC Berhasil! Akses Premium Aktif.");
+      setIsPremium(true);
+      localStorage.setItem('bambu_is_premium', 'true');
+      setShowPaywall(false);
+    }
   };
 
   const handleGenerate = (e) => {
@@ -68,6 +73,16 @@ const BuildPage = () => {
         const newCount = usageCount + 1;
         setUsageCount(newCount);
         localStorage.setItem('bambu_usage_count', newCount.toString());
+      }
+      if (user?.id || user?.uid) {
+        import('../../services/bamboonomic/bamboonomicService').then(({ submitBamboonomicEvent }) =>
+          submitBamboonomicEvent({
+            activityType: 'ACT17',
+            sourceModule: 'Build',
+            sourceRecordId: `design_${user.id || user.uid}_${formInputs.function}_${Date.now()}`,
+            eventPayload: { function: formInputs.function, area: formInputs.area }
+          })
+        ).catch(() => {});
       }
     }, 2000);
   };

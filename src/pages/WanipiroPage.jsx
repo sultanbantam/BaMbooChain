@@ -293,6 +293,16 @@ const WanipiroPage = () => {
           addDoc(collection(db, 'wanipiro_public_history'), publicPayload).catch(e => {
             console.error("Failed to save to global history:", e);
           });
+          if (user?.id) {
+            import('../services/bamboonomic/bamboonomicService').then(({ submitBamboonomicEvent }) =>
+              submitBamboonomicEvent({
+                activityType: 'ACT08',
+                sourceModule: 'WaniPiro',
+                sourceRecordId: `wanipiro_${user.id}_${Date.now()}`,
+                eventPayload: { mode, product: formData?.productName || formData?.type || 'valuation' }
+              })
+            ).catch(() => {});
+          }
           setAppraisalHistory(prev => {
             const newHistory = [{ id: 'temp-' + Date.now(), ...publicPayload }, ...prev];
             localStorage.setItem('wanipiro_history', JSON.stringify(newHistory));

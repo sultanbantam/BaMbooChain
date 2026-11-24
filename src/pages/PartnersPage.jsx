@@ -558,7 +558,15 @@ const PartnersPage = () => {
       };
       
       // Save directly to Firestore collection 'bamboo_partners' for global real-time synchronization
-      await addDoc(collection(db, 'bamboo_partners'), newPartner);
+      const partnerRef = await addDoc(collection(db, 'bamboo_partners'), newPartner);
+      import('../services/bamboonomic/bamboonomicService').then(({ submitBamboonomicEvent }) =>
+        submitBamboonomicEvent({
+          activityType: 'ACT10',
+          sourceModule: 'Partners',
+          sourceRecordId: partnerRef.id,
+          eventPayload: { name: formData.companyName || formData.name || 'Partner' }
+        })
+      ).catch(() => {});
 
       setIsRegistering(false);
       alert('Pendaftaran mitra berhasil disubmit dan dapat langsung dilihat oleh semua pengguna!');

@@ -4,6 +4,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { Shield, Users, MapPin, CheckCircle, XCircle, Clock, Eye, Filter, Download, Search, BookOpen, Leaf, Settings, Save, Wind, Droplets, DollarSign, Activity, Heart, Briefcase } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import BackButton from '../components/BackButton';
+import BamboonomicAdminPanel from '../components/bamboonomic/BamboonomicAdminPanel';
 import { usePartnerApplications, useLocationProposals, usePlantationDonations, useGlobalSettings, useEventRegistrations, useEventAttendance, useEventTransactions, useCareerJobPosts, useCareerDemandPosts } from '../hooks/useFirestoreQueries';
 import { db } from '../firebase/config';
 import { doc, setDoc, addDoc, collection, serverTimestamp, getDocs, updateDoc, increment } from 'firebase/firestore';
@@ -285,6 +286,12 @@ const AdminPortalPage = () => {
             style={{ padding: '12px 24px', borderRadius: '14px', border: 'none', background: activeTab === 'careers' ? '#1c7ed6' : 'transparent', color: activeTab === 'careers' ? 'white' : '#495057', fontWeight: 'bold', cursor: 'pointer', transition: '0.2s', display: 'flex', alignItems: 'center', gap: '8px' }}
           >
             <Briefcase size={18} /> Manajemen Karir
+          </button>
+          <button 
+            onClick={() => setActiveTab('bamboonomic')}
+            style={{ padding: '12px 24px', borderRadius: '14px', border: 'none', background: activeTab === 'bamboonomic' ? '#047857' : 'transparent', color: activeTab === 'bamboonomic' ? 'white' : '#495057', fontWeight: 'bold', cursor: 'pointer', transition: '0.2s', display: 'flex', alignItems: 'center', gap: '8px' }}
+          >
+            <Shield size={18} /> Bamboonomic
           </button>
         </div>
 
@@ -708,6 +715,9 @@ const AdminPortalPage = () => {
               </tbody>
             </table>
           </div>
+          )}
+          {activeTab === 'bamboonomic' && (
+            <BamboonomicAdminPanel />
           )}
         </div>
 

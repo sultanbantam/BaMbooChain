@@ -594,6 +594,14 @@ const AcademyPage = () => {
 
       const docRef = await addDoc(collection(db, "premium_materials"), newMat);
       console.log("✅ Metadata saved. Document ID:", docRef.id);
+      import('../../services/bamboonomic/bamboonomicService').then(({ submitBamboonomicEvent }) =>
+        submitBamboonomicEvent({
+          activityType: 'ACT07',
+          sourceModule: 'Academy',
+          sourceRecordId: docRef.id,
+          eventPayload: { title: newMatForm.title }
+        })
+      ).catch(() => {});
 
       // RAG: Sync to Knowledge Base for BambuBot
       try {

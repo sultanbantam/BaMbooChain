@@ -208,23 +208,11 @@ const EventRegistrationModal = ({ isOpen, onClose, eventData }) => {
 
       await addDoc(collection(db, "event_registrations"), submissionData);
 
-      // Award +20 Points & +1.0 BMC to User's BambooID Passport
+      // Award +20 Points & +1.0 BMC to User's BambooID Passport via server
       if (user && user.id && user.id !== 'guest') {
         try {
-          const regTx = {
-            id: 'tx_reg_' + Date.now(),
-            type: 'Earn',
-            title: 'Pendaftaran Event: ' + eventTitle,
-            amount: '+1.0 BMC',
-            points: '+20 Poin',
-            eventId: eventId,
-            timestamp: new Date().toISOString()
-          };
-          await updateDoc(doc(db, 'users', user.id), {
-            points: increment(20),
-            bmcBalance: increment(1.0),
-            transactions: arrayUnion(regTx)
-          });
+          const { serverEventReward } = await import('../../services/bamboonomic/bamboonomicService');
+          await serverEventReward({ actionType: 'REGISTER', eventId, eventTitle });
         } catch (err) {
           console.warn("Could not award registration points/BMC:", err);
         }
@@ -259,23 +247,11 @@ const EventRegistrationModal = ({ isOpen, onClose, eventData }) => {
         timestamp: serverTimestamp()
       });
 
-      // Award +10 Points & +0.5 BMC to User's BambooID Passport
+      // Award +10 Points & +0.5 BMC to User's BambooID Passport via server
       if (user && user.id && user.id !== 'guest') {
         try {
-          const attendTx = {
-            id: 'tx_att_' + Date.now(),
-            type: 'Earn',
-            title: 'Kehadiran Terverifikasi: ' + eventTitle,
-            amount: '+0.5 BMC',
-            points: '+10 Poin',
-            eventId: eventId,
-            timestamp: new Date().toISOString()
-          };
-          await updateDoc(doc(db, 'users', user.id), {
-            points: increment(10),
-            bmcBalance: increment(0.5),
-            transactions: arrayUnion(attendTx)
-          });
+          const { serverEventReward } = await import('../../services/bamboonomic/bamboonomicService');
+          await serverEventReward({ actionType: 'ATTEND', eventId, eventTitle });
         } catch (err) {
           console.warn("Could not award attendance points/BMC:", err);
         }

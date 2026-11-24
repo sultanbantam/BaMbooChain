@@ -145,6 +145,16 @@ const PlantationPage = () => {
     const success = await submitLocationProposal(proposalData);
 
     if (success) {
+      if (user?.id || user?.uid) {
+        import('../../services/bamboonomic/bamboonomicService').then(({ submitBamboonomicEvent }) =>
+          submitBamboonomicEvent({
+            activityType: 'ACT14',
+            sourceModule: 'Plantation',
+            sourceRecordId: `land_${user.id || user.uid}_${newLoc.name}_${Date.now()}`,
+            eventPayload: { name: newLoc.name, size: newLoc.area }
+          })
+        ).catch(() => {});
+      }
       alert(t('plantation_alert_suggest_success'));
       setNewLoc({ name: '', area: '', type: 'Lahan Adat', vision: '', waPic: '', penanam: '', perawat: '', pemanen: '' });
     } else {

@@ -623,23 +623,11 @@ const EventOrganizerPage = () => {
       } else {
         const newDocId = await createCommunityEvent(eventPayload);
         
-        // Award +50 Points & +5.0 BMC Reward to User's BambooID Passport
+        // Award +50 Points & +5.0 BMC Reward to User's BambooID Passport via server
         if (user && user.id && user.id !== 'guest') {
           try {
-            const rewardTx = {
-              id: 'tx_ev_' + Date.now(),
-              type: 'Earn',
-              title: 'Inisiator Event Komunitas: ' + eventPayload.title,
-              amount: '+5.0 BMC',
-              points: '+50 Poin',
-              eventId: newDocId,
-              timestamp: new Date().toISOString()
-            };
-            await updateDoc(doc(db, 'users', user.id), {
-              points: increment(50),
-              bmcBalance: increment(5.0),
-              transactions: arrayUnion(rewardTx)
-            });
+            const { serverEventReward } = await import('../services/bamboonomic/bamboonomicService');
+            await serverEventReward({ actionType: 'ORGANIZE', eventId: newDocId, eventTitle: eventPayload.title });
           } catch (err) {
             console.warn("Could not award inisiator points/BMC:", err);
           }

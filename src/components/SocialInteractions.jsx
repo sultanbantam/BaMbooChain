@@ -209,7 +209,7 @@ const SocialInteractions = ({ entityId, inCard = false, customShareTitle, custom
     setLoading(true);
     try {
       const userId = user.id || user.uid;
-      await addDoc(collection(db, 'page_comments'), {
+      const commentRef = await addDoc(collection(db, 'page_comments'), {
         pageId,
         userId: userId,
         userName: user.displayName || user.username || 'User',
@@ -217,6 +217,14 @@ const SocialInteractions = ({ entityId, inCard = false, customShareTitle, custom
         text: newComment,
         timestamp: serverTimestamp()
       });
+      import('../services/bamboonomic/bamboonomicService').then(({ submitBamboonomicEvent }) =>
+        submitBamboonomicEvent({
+          activityType: 'ACT12',
+          sourceModule: 'Community',
+          sourceRecordId: commentRef.id,
+          eventPayload: { pageId, type: 'comment' }
+        })
+      ).catch(() => {});
       setNewComment('');
     } catch (err) {
       console.error("Comment Error:", err);

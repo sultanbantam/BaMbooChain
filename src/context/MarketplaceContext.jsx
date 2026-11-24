@@ -203,6 +203,16 @@ export const MarketplaceProvider = ({ children }) => {
           console.warn('[MarketplaceContext] Failed to write fallback order to Firestore:', dbErr);
         }
         setCart([]); // Clear cart after success
+        if (userId) {
+          import('../services/bamboonomic/bamboonomicService').then(({ submitBamboonomicEvent }) =>
+            submitBamboonomicEvent({
+              activityType: 'ACT09',
+              sourceModule: 'Marketplace',
+              sourceRecordId: savedOrder.id,
+              eventPayload: { totalAmount: firestoreData.totalAmount }
+            })
+          ).catch(() => {});
+        }
         return savedOrder;
       }
       throw new Error('Microservice returned non-OK status');
@@ -211,6 +221,16 @@ export const MarketplaceProvider = ({ children }) => {
       try {
         const docRef = await addDoc(collection(db, "marketplace_orders"), firestoreData);
         setCart([]); // Clear cart after success
+        if (userId) {
+          import('../services/bamboonomic/bamboonomicService').then(({ submitBamboonomicEvent }) =>
+            submitBamboonomicEvent({
+              activityType: 'ACT09',
+              sourceModule: 'Marketplace',
+              sourceRecordId: docRef.id,
+              eventPayload: { totalAmount: firestoreData.totalAmount }
+            })
+          ).catch(() => {});
+        }
         return { id: docRef.id, ...firestoreData };
       } catch (firestoreErr) {
         console.error('[MarketplaceContext] Direct Firestore fallback order write failed:', firestoreErr);

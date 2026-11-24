@@ -74,6 +74,7 @@ const BcPlantationPage = lazyWithRetry(() => import('./pages/bamboochain/Plantat
 const BcSupplyChainPage = lazyWithRetry(() => import('./pages/bamboochain/SupplyChainPage'));
 const BcBuildPage = lazyWithRetry(() => import('./pages/bamboochain/BuildPage'));
 const BcTokenWalletPage = lazyWithRetry(() => import('./pages/bamboochain/TokenWalletPage'));
+const BamboonomicDashboardPage = lazyWithRetry(() => import('./pages/bamboochain/BamboonomicDashboardPage'));
 const BcCarbonImpactPage = lazyWithRetry(() => import('./pages/bamboochain/CarbonImpactPage'));
 const BcMarketplacePage = lazyWithRetry(() => import('./pages/bamboochain/MarketplacePage'));
 const BcDaoCommunityPage = lazyWithRetry(() => import('./pages/bamboochain/DaoCommunityPage'));
@@ -397,6 +398,7 @@ function App() {
             <Route path="/bamboochain/supply-chain" element={<ProtectedRoute><BcSupplyChainPage /></ProtectedRoute>} />
             <Route path="/bamboochain/build" element={<ProtectedRoute><BcBuildPage /></ProtectedRoute>} />
             <Route path="/bamboochain/token-wallet" element={<BcTokenWalletPage />} />
+            <Route path="/bamboonomic" element={<ProtectedRoute><BamboonomicDashboardPage /></ProtectedRoute>} />
             <Route path="/bamboochain/carbon-impact" element={<ProtectedRoute><BcCarbonImpactPage /></ProtectedRoute>} />
             <Route path="/bamboochain/dao" element={<ProtectedRoute><BcDaoCommunityPage /></ProtectedRoute>} />
             <Route path="/bamboochain/academy" element={<ProtectedRoute><BcAcademyPage /></ProtectedRoute>} />

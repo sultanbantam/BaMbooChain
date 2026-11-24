@@ -2,8 +2,6 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { getFirebaseAdmin } from '../_utils/firebaseAdmin.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'fallback_bamboochain_secret_key_123';
-
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
@@ -12,6 +10,11 @@ export default async function handler(req, res) {
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
+  }
+
+  const JWT_SECRET = process.env.JWT_SECRET;
+  if (!JWT_SECRET) {
+    return res.status(503).json({ error: 'Server configuration error: JWT_SECRET is not configured' });
   }
 
   if (req.method !== 'POST') {
