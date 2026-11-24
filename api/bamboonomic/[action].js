@@ -36,6 +36,44 @@ export default async function handler(req, res) {
     return res.status(503).json({ error: 'Firebase Admin not configured on server.' });
   }
 
+  const rawActionPre = String(req.query.action || '').replace(/^\/+|\/+$/g, '');
+  if (req.method === 'GET' && rawActionPre === 'runtime-health') {
+    let saProjectId = null;
+    let saValid = false;
+    try {
+      const parsed = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT || '{}');
+      saProjectId = parsed.project_id || null;
+      saValid = Boolean(saProjectId && parsed.client_email && parsed.private_key);
+    } catch {
+      saValid = false;
+    }
+    let adminAuthConnected = false;
+    let adminFirestoreConnected = false;
+    try {
+      await admin.auth().listUsers(1);
+      adminAuthConnected = true;
+    } catch {
+      adminAuthConnected = false;
+    }
+    try {
+      await admin.firestore().collection('reward_programs').limit(1).get();
+      adminFirestoreConnected = true;
+    } catch {
+      adminFirestoreConnected = false;
+    }
+    return res.status(200).json({
+      success: true,
+      vercelEnv: process.env.VERCEL_ENV || null,
+      firebaseProjectId: process.env.FIREBASE_PROJECT_ID || null,
+      serviceAccountValid: saValid,
+      serviceAccountProjectId: saProjectId,
+      jwtSecretConfigured: Boolean(process.env.JWT_SECRET),
+      jwtSecretLengthOk: String(process.env.JWT_SECRET || '').length >= 64,
+      adminAuthConnected,
+      adminFirestoreConnected
+    });
+  }
+
   const db = admin.firestore();
   let actor;
   try {
