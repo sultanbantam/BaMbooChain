@@ -654,3 +654,50 @@ test('Anti-fraud & RBAC: blocks self-engagement, empty status, duplicate evidenc
   assert.equal(overview.activityTypes.length, 17);
   assert.ok(overview.events.length >= 1);
 });
+
+test('Consolidated api/payment/[action].js preserves midtrans-charge, midtrans-notification, and midtrans-orchestration routes', async () => {
+  const { default: paymentHandler } = await import('../api/payment/[action].js');
+
+  const makeRes = () => {
+    const out = { statusCode: 200, body: null, headers: {} };
+    out.setHeader = (k, v) => { out.headers[k.toLowerCase()] = v; };
+    out.status = (code) => { out.statusCode = code; return out; };
+    out.json = (obj) => { out.body = obj; return out; };
+    out.end = () => out;
+    return out;
+  };
+
+  // 1. midtrans-charge preserves OPTIONS, POST mock fallback (when MIDTRANS_SERVER_KEY unset), and 405 on GET
+  const prevMidtransKey = process.env.MIDTRANS_SERVER_KEY;
+  delete process.env.MIDTRANS_SERVER_KEY;
+  try {
+    const chargeGetRes = makeRes();
+    await paymentHandler({ method: 'GET', query: { action: 'midtrans-charge' } }, chargeGetRes);
+    assert.equal(chargeGetRes.statusCode, 405);
+
+    const chargePostRes = makeRes();
+    await paymentHandler({ method: 'POST', query: { action: 'midtrans-charge' }, body: { order_id: 'ORD-1', gross_amount: 10000 } }, chargePostRes);
+    assert.equal(chargePostRes.statusCode, 200);
+    assert.equal(chargePostRes.body.success, true);
+    assert.ok(chargePostRes.body.token);
+  } finally {
+    if (prevMidtransKey !== undefined) process.env.MIDTRANS_SERVER_KEY = prevMidtransKey;
+  }
+
+  // 2. midtrans-notification fails closed with 503 PAYMENT_NOTIFICATION_UNAVAILABLE
+  const notifRes = makeRes();
+  await paymentHandler({ method: 'POST', query: { action: 'midtrans-notification' }, body: {} }, notifRes);
+  assert.equal(notifRes.statusCode, 503);
+  assert.equal(notifRes.body.error, 'PAYMENT_NOTIFICATION_UNAVAILABLE');
+
+  // 3. midtrans-orchestration fails closed with 503 PAYMENT_UNAVAILABLE
+  const orchRes = makeRes();
+  await paymentHandler({ method: 'POST', query: { action: 'midtrans-orchestration' }, body: {} }, orchRes);
+  assert.equal(orchRes.statusCode, 503);
+  assert.equal(orchRes.body.error, 'PAYMENT_UNAVAILABLE');
+
+  // 4. Unknown action returns 404
+  const unknownRes = makeRes();
+  await paymentHandler({ method: 'GET', query: { action: 'unknown-action' } }, unknownRes);
+  assert.equal(unknownRes.statusCode, 404);
+});
