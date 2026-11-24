@@ -11,9 +11,9 @@
 
 All Stage 1 code, 17-activity integrations, Vercel Hobby 12-function consolidation, staging environment isolation (`bamboochain-staging`), live Preview E2E tests (Phase 3: 9/9 + Phase 3.1 Admin: 7/7), unit/Midtrans regression tests (33/33), Firebase Emulator tests (1/1), and `npm run build` have **passed**. However, Phase 4 Production Audit identified missing Vercel Production environment variables that currently block Production build/deploy.
 
-### Remaining Owner-Executed Rollout Gates (Required Before `GO`)
-1. **Add Missing Production Env Vars in Vercel (`website-yayasan` -> Production):** Add all 6 `VITE_FIREBASE_*` variables for `bamboochain-official` (currently missing — `vite.config.js` will block Production build without them) and `JWT_SECRET` (64+ chars, currently missing — `/api/wallet/*`, `/api/game/*`, `/api/oauth/*` fail closed with `503`).
-2. **Backup, Sync Admin Custom Claims & Deploy `firestore.rules` to `bamboochain-official`:** Follow `BAMBOONOMIC_PRODUCTION_DEPLOYMENT_RUNBOOK.md`.
+### Remaining Owner-Executed Rollout Gates (Phase 4.1 Validated)
+1. **Production Env Vars Registered in Vercel (`website-yayasan` -> Production):** All 6 `VITE_FIREBASE_*` (`bamboochain-official`) and `JWT_SECRET` are now registered alongside `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY` (Sensitive-redacted on `env pull`; verify runtime `401` on `/api/bamboonomic/summary` & `/api/wallet/balance` immediately after deploy).
+2. **Backup, Sync Admin Custom Claims & Deploy `firestore.rules` to `bamboochain-official`:** Follow `BAMBOONOMIC_PRODUCTION_DEPLOYMENT_RUNBOOK.md` and `BAMBOONOMIC_PHASE4_1_PRODUCTION_VALIDATION.md`.
 3. **Stage 2 On-Chain Payouts:** Remains intentionally disabled (`503 ONCHAIN_PAYOUT_DISABLED`) until Treasury Signer and conversion policy are explicitly authorized.
 
 ---
