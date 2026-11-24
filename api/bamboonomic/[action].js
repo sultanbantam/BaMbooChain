@@ -144,6 +144,22 @@ export default async function handler(req, res) {
       return res.status(result.duplicate ? 200 : 201).json({ success: true, ...result });
     }
 
+    if (req.method === 'POST' && rawAction === 'staging-bootstrap-admin') {
+      if (
+        process.env.VERCEL_ENV !== 'preview' ||
+        process.env.FIREBASE_PROJECT_ID !== 'bamboochain-staging' ||
+        !String(actor.email || '').endsWith('@test.bamboochain.id')
+      ) {
+        return res.status(404).json({ error: 'Not found' });
+      }
+      await admin.auth().setCustomUserClaims(actor.uid, { admin: true, role: 'admin_yayasan' });
+      await db.collection('users').doc(actor.uid).set(
+        { isAdmin: true, role: 'admin_yayasan', bamboonomicRole: 'ADMIN' },
+        { merge: true }
+      );
+      return res.status(200).json({ success: true, uid: actor.uid, customClaimsSet: true });
+    }
+
     if (req.method === 'GET' && rawAction === 'admin-overview') {
       const overview = await engine.getAdminOverview({ actor });
       return res.status(200).json({ success: true, ...overview });

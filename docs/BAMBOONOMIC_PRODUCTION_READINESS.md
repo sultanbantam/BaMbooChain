@@ -3,13 +3,13 @@
 **Branch:** `bamboonomic-phase2`  
 **Contract:** `0x812d9709f0A53982606b823Ee61d5CA216F7F9c0` (BNB Smart Chain `0x38` — untouched)  
 **Stage 2 On-Chain Conversion & Treasury Signer:** **DISABLED (`503 ONCHAIN_PAYOUT_DISABLED`)**  
-**Latest Verified Staging Preview:** `https://website-yayasan-cd09kfu6k-sultanbantams-projects.vercel.app`
+**Latest Verified Staging Preview:** `https://website-yayasan-ifrdqmjm3-sultanbantams-projects.vercel.app`
 
 ---
 
 ## Overall Status: `READY FOR PRODUCTION STAGE 1 ROLLOUT (PENDING OWNER DEPLOY APPROVAL)`
 
-All Stage 1 code, 17-activity integrations, Vercel Hobby 12-function consolidation, staging environment isolation (`bamboochain-staging`), live Preview E2E tests (9/9 scenarios), unit/Midtrans regression tests (33/33), Firebase Emulator tests (1/1), and `npm run build` have **passed**.
+All Stage 1 code, 17-activity integrations, Vercel Hobby 12-function consolidation, staging environment isolation (`bamboochain-staging`), live Preview E2E tests (Phase 3: 9/9 + Phase 3.1 Admin: 7/7), unit/Midtrans regression tests (33/33), Firebase Emulator tests (1/1), and `npm run build` have **passed**.
 
 ### Remaining Owner-Executed Rollout Gates
 1. **Verify Production Env Vars in Vercel:** Confirm `VITE_FIREBASE_*`, `FIREBASE_PROJECT_ID` (`bamboochain-official`), `FIREBASE_SERVICE_ACCOUNT`, and `JWT_SECRET` (`>= 64` chars) in Vercel **Production** Environment Variables.
