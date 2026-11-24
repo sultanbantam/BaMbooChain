@@ -6,13 +6,30 @@ import { getStorage } from "firebase/storage";
 import { getFunctions } from "firebase/functions";
 
 const firebaseConfig = {
-  apiKey: "AIzaSyBIQMO46OwZ-TzdK0QJx2Az3DMowIVYYcQ",
-  authDomain: "bamboochain-official.firebaseapp.com",
-  projectId: "bamboochain-official",
-  storageBucket: "bamboochain-official.firebasestorage.app",
-  messagingSenderId: "969704302314",
-  appId: "1:969704302314:web:78083a2d6718c8aa23d993"
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID
 };
+
+const REQUIRED_FIREBASE_KEYS = [
+  ['VITE_FIREBASE_API_KEY', firebaseConfig.apiKey],
+  ['VITE_FIREBASE_AUTH_DOMAIN', firebaseConfig.authDomain],
+  ['VITE_FIREBASE_PROJECT_ID', firebaseConfig.projectId],
+  ['VITE_FIREBASE_STORAGE_BUCKET', firebaseConfig.storageBucket],
+  ['VITE_FIREBASE_MESSAGING_SENDER_ID', firebaseConfig.messagingSenderId],
+  ['VITE_FIREBASE_APP_ID', firebaseConfig.appId]
+];
+
+const missingKeys = REQUIRED_FIREBASE_KEYS
+  .filter(([, value]) => !String(value || '').trim())
+  .map(([key]) => key);
+
+if (missingKeys.length > 0) {
+  throw new Error(`Missing required Firebase environment variables: ${missingKeys.join(', ')}`);
+}
 
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);

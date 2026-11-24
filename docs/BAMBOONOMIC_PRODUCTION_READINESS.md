@@ -11,9 +11,10 @@
 The Stage 1 Internal Reward Wallet codebase, all 17 activity integrations, server-side balance endpoints, `503 ONCHAIN_PAYOUT_DISABLED` payout guard, security rules, and automated/emulator test suites are complete and passing. Stage 2 on-chain payouts and Treasury Signer remain intentionally disabled until explicitly authorized by the project owner.
 
 ### Pre-Live Operational Actions (Owner Executed)
-1. **Verify Production Secrets in Vercel:** Confirm `JWT_SECRET` and `FIREBASE_SERVICE_ACCOUNT` in Vercel Environment Variables before promoting to production.
-2. **Sync Firebase Auth Custom Claims & Deploy `firestore.rules`:** Apply Custom Claims (`admin: true`, `role: 'admin_yayasan'`) to verified admin UIDs before deploying `firestore.rules` to `bamboochain-official`.
-3. **Stage 2 On-Chain Payouts:** Remains disabled (`503 ONCHAIN_PAYOUT_DISABLED`) pending explicit owner approval and Treasury Signer setup.
+1. **Complete Staging Environment Credentials & IAM (`bamboochain-staging`):** Authenticate `firebase login`, enable Firestore/Auth APIs on `bamboochain-staging`, deploy `firestore.rules` to `bamboochain-staging`, and populate `VITE_FIREBASE_*`, `FIREBASE_PROJECT_ID`, `FIREBASE_SERVICE_ACCOUNT`, and `JWT_SECRET` in Vercel **Preview** (`BAMBOONOMIC_STAGING_ENVIRONMENT_SETUP.md`).
+2. **Verify Production Secrets in Vercel:** Confirm `JWT_SECRET`, `FIREBASE_PROJECT_ID`, `VITE_FIREBASE_*`, and `FIREBASE_SERVICE_ACCOUNT` in Vercel **Production** Environment Variables before promoting to production.
+3. **Sync Firebase Auth Custom Claims & Deploy `firestore.rules`:** Apply Custom Claims (`admin: true`, `role: 'admin_yayasan'`) to verified admin UIDs before deploying `firestore.rules` to `bamboochain-official`.
+4. **Stage 2 On-Chain Payouts:** Remains disabled (`503 ONCHAIN_PAYOUT_DISABLED`) pending explicit owner approval and Treasury Signer setup.
 
 ---
 

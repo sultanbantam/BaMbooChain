@@ -50,12 +50,15 @@ export default async function handler(req, res) {
         return res.status(400).json({ success: false, message: 'Invalid auth code' });
       }
 
-      const firestoreUrl = `https://firestore.googleapis.com/v1/projects/bamboochain-official/databases/(default)/documents/users/${uid}`;
+      const firebaseProjectId = process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID;
+      const firestoreUrl = firebaseProjectId
+        ? `https://firestore.googleapis.com/v1/projects/${firebaseProjectId}/databases/(default)/documents/users/${uid}`
+        : null;
       let userName = 'BaMbooChain User';
       let walletAddress = '';
       
       try {
-        const fbRes = await fetch(firestoreUrl);
+        const fbRes = firestoreUrl ? await fetch(firestoreUrl) : { ok: false };
         if (fbRes.ok) {
           const userDoc = await fbRes.json();
           if (userDoc.fields && userDoc.fields.name) {

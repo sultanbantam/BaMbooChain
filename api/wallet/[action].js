@@ -39,7 +39,11 @@ export default async function handler(req, res) {
     }
 
     try {
-      const firestoreUrl = `https://firestore.googleapis.com/v1/projects/bamboochain-official/databases/(default)/documents/users/${userId}`;
+      const firebaseProjectId = process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID;
+      if (!firebaseProjectId) {
+        return res.status(503).json({ error: 'Server configuration error: FIREBASE_PROJECT_ID is not configured' });
+      }
+      const firestoreUrl = `https://firestore.googleapis.com/v1/projects/${firebaseProjectId}/databases/(default)/documents/users/${userId}`;
       const fbRes = await fetch(firestoreUrl);
       if (!fbRes.ok) {
         throw new Error("User not found in database");
