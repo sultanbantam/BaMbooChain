@@ -136,7 +136,10 @@ const BamboonomicAdminPanel = () => {
 
       {/* PAYOUT QUEUE */}
       <div style={{ padding: '16px', borderRadius: '16px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }}>
-        <h4 style={{ margin: '0 0 10px' }}>Antrian Payout Klaim ({pendingClaims.length})</h4>
+        <h4 style={{ margin: '0 0 6px' }}>Antrian Payout Klaim ({pendingClaims.length})</h4>
+        <div style={{ fontSize: '0.78rem', color: '#b45309', background: 'rgba(245,158,11,0.12)', padding: '8px 12px', borderRadius: '8px', marginBottom: '10px', fontWeight: '700' }}>
+          ⚠️ Stage 2 On-Chain Payout Dinonaktifkan (`ONCHAIN_PAYOUT_DISABLED`) — Treasury Signer belum aktif. Tidak ada payout mock yang dapat disetujui sebagai transaksi berhasil.
+        </div>
         {pendingClaims.length === 0 ? (
           <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Tidak ada klaim menunggu persetujuan Treasury.</div>
         ) : (
@@ -145,8 +148,13 @@ const BamboonomicAdminPanel = () => {
               <div>
                 <strong>#{c.id}</strong> • {formatMicroBmc(c.amount_micro_bmc)} BMC → <code>{c.wallet_address}</code>
               </div>
-              <button type="button" onClick={() => handleApprovePayout(c.id)} style={{ background: '#0284c7', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '8px', cursor: 'pointer' }}>
-                Proses Payout (Treasury)
+              <button
+                type="button"
+                disabled
+                title="ONCHAIN_PAYOUT_DISABLED: Stage 2 Treasury Signer belum aktif"
+                style={{ background: '#94a3b8', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '8px', cursor: 'not-allowed' }}
+              >
+                Payout On-Chain Nonaktif (Stage 2)
               </button>
             </div>
           ))

@@ -149,24 +149,55 @@ test('Reviewer cannot perform treasury-only payout actions', async () => {
   );
 });
 
-test('Failed blockchain transaction is not marked paid & repeated payout does not transfer twice', async () => {
-  const { engine, reviewer, treasury } = setupTestEngine();
+test('Mock payout is disabled (503 ONCHAIN_PAYOUT_DISABLED); verified client handles failed & idempotent payout', async () => {
+  const { store, engine, reviewer, treasury } = setupTestEngine();
   const ev = await engine.submitEvent({ userId: 'u1', activityType: 'ACT06', sourceModule: 'BambupediaTracker', sourceRecordId: 'p3' });
   await engine.verifyEvent({ actor: reviewer, eventId: ev.event.id, approved: true });
   const { claim } = await engine.requestClaim({ userId: 'u1' });
 
+  // 1. Missing blockchainClient or createMockBlockchainClient must reject with 503 ONCHAIN_PAYOUT_DISABLED
+  await assert.rejects(
+    () => engine.approveAndQueuePayout({ actor: treasury, claimId: claim.id }),
+    (err) => err.statusCode === 503 && err.message === 'ONCHAIN_PAYOUT_DISABLED'
+  );
+  await assert.rejects(
+    () => engine.approveAndQueuePayout({ actor: treasury, claimId: claim.id, blockchainClient: createMockBlockchainClient({ shouldFail: false }) }),
+    (err) => err.statusCode === 503 && err.message === 'ONCHAIN_PAYOUT_DISABLED'
+  );
+
+  // 2. Any 0xmock_* hash returned by a client must be rejected and never marked PAID/CONFIRMED
+  await assert.rejects(
+    () => engine.approveAndQueuePayout({
+      actor: treasury,
+      claimId: claim.id,
+      blockchainClient: {
+        submitTransfer: async () => ({ submitted: true, confirmed: true, transactionHash: '0xmock_fake_hash', confirmationCount: 1 })
+      }
+    }),
+    (err) => err.statusCode === 503 && err.message === 'ONCHAIN_PAYOUT_DISABLED'
+  );
+  const unchangedClaim = await store.getDoc('reward_claims', claim.id);
+  assert.equal(unchangedClaim.status, 'PENDING');
+
+  // 3. Verified non-mock client handles failed transfer and idempotent confirmed transfer
+  const failingClient = {
+    submitTransfer: async () => ({ submitted: false, confirmed: false, transactionHash: null, confirmationCount: 0, error: 'RPC failure' })
+  };
   const failedRes = await engine.approveAndQueuePayout({
     actor: treasury,
     claimId: claim.id,
-    blockchainClient: createMockBlockchainClient({ shouldFail: true })
+    blockchainClient: failingClient
   });
   assert.equal(failedRes.claim.status, 'FAILED');
   assert.equal(failedRes.payout.status, 'FAILED');
 
+  const verifiedClient = {
+    submitTransfer: async () => ({ submitted: true, confirmed: true, transactionHash: '0xabc123verifiedtx', confirmationCount: 3 })
+  };
   const okRes = await engine.approveAndQueuePayout({
     actor: treasury,
     claimId: claim.id,
-    blockchainClient: createMockBlockchainClient({ shouldFail: false })
+    blockchainClient: verifiedClient
   });
   assert.equal(okRes.claim.status, 'PAID');
   assert.equal(okRes.payout.status, 'CONFIRMED');
@@ -174,7 +205,7 @@ test('Failed blockchain transaction is not marked paid & repeated payout does no
   const repeatRes = await engine.approveAndQueuePayout({
     actor: treasury,
     claimId: claim.id,
-    blockchainClient: createMockBlockchainClient({ shouldFail: false })
+    blockchainClient: verifiedClient
   });
   assert.equal(repeatRes.duplicate, true);
 });
@@ -254,7 +285,13 @@ test('Reconciliation report separates internal BMC, approved, claimable, and con
   const ev = await engine.submitEvent({ userId: 'u1', activityType: 'ACT06', sourceModule: 'BambupediaTracker', sourceRecordId: 'rec_1' });
   await engine.verifyEvent({ actor: reviewer, eventId: ev.event.id, approved: true });
   const { claim } = await engine.requestClaim({ userId: 'u1', amountMicroBmc: 5 * MICRO_BMC_PER_BMC });
-  await engine.approveAndQueuePayout({ actor: treasury, claimId: claim.id });
+  await engine.approveAndQueuePayout({
+    actor: treasury,
+    claimId: claim.id,
+    blockchainClient: {
+      submitTransfer: async () => ({ submitted: true, confirmed: true, transactionHash: '0xreconcileverifiedtx1', confirmationCount: 3 })
+    }
+  });
 
   const [report] = await engine.getReconciliationReport('u1');
   assert.equal(report.internal_bmc_balance_micro, 10 * MICRO_BMC_PER_BMC);

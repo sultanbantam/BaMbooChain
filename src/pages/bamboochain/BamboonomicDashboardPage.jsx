@@ -273,7 +273,7 @@ const BamboonomicDashboardPage = () => {
                       <div>
                         <div style={{ fontWeight: '800', color: 'var(--text-main)' }}>Klaim #{clm.id} • {formatMicroBmc(clm.amount_micro_bmc)} BMC</div>
                         <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>Wallet: {clm.wallet_address}</div>
-                        {payout?.transaction_hash && (
+                        {payout?.transaction_hash && !String(payout.transaction_hash).startsWith('0xmock_') && (
                           <a href={`${BMC_CONTRACT_CONFIG.explorerTxUrl}${payout.transaction_hash}`} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.76rem', color: '#0284c7', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                             TX: {payout.transaction_hash} <ExternalLink size={12} />
                           </a>

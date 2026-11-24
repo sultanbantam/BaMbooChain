@@ -2,18 +2,18 @@
 
 **Branch:** `bamboonomic-phase2`  
 **Contract:** `0x812d9709f0A53982606b823Ee61d5CA216F7F9c0` (BNB Smart Chain `0x38` — untouched)  
-**Stage 2 On-Chain Conversion & Treasury Signer:** **DISABLED (`createMockBlockchainClient` only)**
+**Stage 2 On-Chain Conversion & Treasury Signer:** **DISABLED (`503 ONCHAIN_PAYOUT_DISABLED`)**
 
 ---
 
-## Overall Status: `NOT READY FOR PRODUCTION` (Code & Staging Ready; Live Deployment Gates Pending)
+## Overall Status: `READY FOR STAGING DEPLOYMENT`
 
-The Stage 1 Internal Reward Wallet codebase, all 17 activity integrations, server-side balance endpoints, security rules, and automated/emulator test suites are **complete and passing**. However, per operational safety constraints, live production rollout remains blocked by the following deployment gates:
+The Stage 1 Internal Reward Wallet codebase, all 17 activity integrations, server-side balance endpoints, `503 ONCHAIN_PAYOUT_DISABLED` payout guard, security rules, and automated/emulator test suites are complete and passing. Stage 2 on-chain payouts and Treasury Signer remain intentionally disabled until explicitly authorized by the project owner.
 
-### Remaining Blockers
-1. **`firestore.rules` Not Deployed to `bamboochain-official`:** Rules have been validated in the local Firebase Emulator (`demo-bamboonomic-staging`) and must be deployed to production by the project owner.
-2. **Production Environment Secrets Verification:** `JWT_SECRET` and `FIREBASE_SERVICE_ACCOUNT` must be verified in Vercel/Firebase production environment variables prior to enabling traffic (API handlers safely fail closed with `503` if unset).
-3. **Stage 2 On-Chain Payouts Intentionally Disabled:** `approveAndQueuePayout` uses `createMockBlockchainClient`; real BSC Treasury Signer and Stage 2 conversion remain disabled pending explicit owner policy approval.
+### Pre-Live Operational Actions (Owner Executed)
+1. **Verify Production Secrets in Vercel:** Confirm `JWT_SECRET` and `FIREBASE_SERVICE_ACCOUNT` in Vercel Environment Variables before promoting to production.
+2. **Sync Firebase Auth Custom Claims & Deploy `firestore.rules`:** Apply Custom Claims (`admin: true`, `role: 'admin_yayasan'`) to verified admin UIDs before deploying `firestore.rules` to `bamboochain-official`.
+3. **Stage 2 On-Chain Payouts:** Remains disabled (`503 ONCHAIN_PAYOUT_DISABLED`) pending explicit owner approval and Treasury Signer setup.
 
 ---
 

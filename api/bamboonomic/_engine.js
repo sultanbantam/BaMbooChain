@@ -113,6 +113,7 @@ export class FirestoreBamboonomicStore {
  * Default test-mode blockchain distribution adapter (never executes real transfers in dev/test)
  */
 export const createMockBlockchainClient = ({ shouldFail = false } = {}) => ({
+  isMock: true,
   async submitTransfer({ walletAddress, amountMicroBmc, claimId }) {
     if (shouldFail) {
       return {
@@ -622,10 +623,16 @@ export const createBamboonomicEngine = (store) => {
     });
   };
 
-  const approveAndQueuePayout = async ({ actor, claimId, blockchainClient = createMockBlockchainClient() }) => {
+  const approveAndQueuePayout = async ({ actor, claimId, blockchainClient = null }) => {
     await ensureInitialized();
     if (!hasBamboonomicRole(actor, 'TREASURY')) {
       throw Object.assign(new Error('Forbidden: Treasury or Admin role required for payout execution'), { statusCode: 403 });
+    }
+    if (!blockchainClient || typeof blockchainClient.submitTransfer !== 'function' || blockchainClient.isMock === true) {
+      throw Object.assign(new Error('ONCHAIN_PAYOUT_DISABLED'), {
+        statusCode: 503,
+        code: 'ONCHAIN_PAYOUT_DISABLED'
+      });
     }
 
     const claim = await store.getDoc('reward_claims', claimId);
@@ -638,12 +645,19 @@ export const createBamboonomicEngine = (store) => {
     const nowIso = new Date().toISOString();
     const payoutId = store.nextId('pay');
 
-    // Submit via approved blockchain distribution adapter (TEST_MODE in dev/tests)
+    // Submit via verified Stage 2 Treasury Signer adapter
     const txRes = await blockchainClient.submitTransfer({
       walletAddress: claim.wallet_address,
       amountMicroBmc: claim.amount_micro_bmc,
       claimId
     });
+
+    if (txRes?.transactionHash && /^0xmock_/i.test(String(txRes.transactionHash))) {
+      throw Object.assign(new Error('ONCHAIN_PAYOUT_DISABLED'), {
+        statusCode: 503,
+        code: 'ONCHAIN_PAYOUT_DISABLED'
+      });
+    }
 
     if (!txRes.submitted || !txRes.confirmed) {
       const failedPayout = {

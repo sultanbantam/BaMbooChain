@@ -1,6 +1,7 @@
 import admin from 'firebase-admin';
 import { getFirebaseAdmin } from '../_utils/firebaseAdmin.js';
-import { FirestoreBamboonomicStore, createBamboonomicEngine, createMockBlockchainClient } from './_engine.js';
+import { FirestoreBamboonomicStore, createBamboonomicEngine } from './_engine.js';
+import { hasBamboonomicRole } from '../../src/services/bamboonomic/bamboonomicCore.js';
 
 const resolveAuthenticatedActor = async (req, db) => {
   const authHeader = req.headers.authorization || req.headers.Authorization;
@@ -122,13 +123,19 @@ export default async function handler(req, res) {
     }
 
     if (req.method === 'POST' && rawAction === 'admin-approve') {
-      const { claimId } = req.body || {};
-      const result = await engine.approveAndQueuePayout({
-        actor,
-        claimId,
-        blockchainClient: createMockBlockchainClient({ shouldFail: false })
+      if (!hasBamboonomicRole(actor, 'TREASURY')) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Treasury or Admin role required for payout execution',
+          code: 'FORBIDDEN'
+        });
+      }
+      return res.status(503).json({
+        success: false,
+        error: 'ONCHAIN_PAYOUT_DISABLED',
+        code: 'ONCHAIN_PAYOUT_DISABLED',
+        message: 'ONCHAIN_PAYOUT_DISABLED: Verified Stage 2 Treasury Signer is not active.'
       });
-      return res.status(200).json({ success: true, ...result });
     }
 
     if (req.method === 'POST' && rawAction === 'admin-allocations') {

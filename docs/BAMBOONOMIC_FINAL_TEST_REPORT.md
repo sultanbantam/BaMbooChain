@@ -6,7 +6,7 @@
 ---
 
 ## 1. Unit & Integration Test Suite (`node --test tests/bamboonomic.test.mjs`)
-- **Result:** **22/22 PASSED, 0 FAILED (`851.05ms`)**
+- **Result:** **22/22 PASSED, 0 FAILED (`861.76ms`)**
 - **Covered Cases:**
   1. 17 activity types initial weights sum to 100% (`10000 bps`).
   2. Duplicate event idempotency.
@@ -14,7 +14,7 @@
   4. Unverified manual-review activity cannot generate approved reward.
   5. Category/program budget cannot be exceeded (both auto-verified `ACT08` and manual-review `ACT07`).
   6. Reviewer cannot perform treasury-only payout actions (`403`).
-  7. Failed blockchain transaction is not marked `PAID` and repeated payout does not transfer twice.
+  7. Mock payout is disabled (`503 ONCHAIN_PAYOUT_DISABLED`), `0xmock_*` hashes are rejected and never marked `PAID`/`CONFIRMED`, and verified non-mock client handles failed & idempotent payouts.
   8. Reward reversal (`REVERSAL`) maintains ledger history.
   9. Wallet reconciliation preserves internal address, verifies external signature, and blocks cross-account hijack.
   10. Referral reconciliation blocks self, circular, and legacy-credited referrals.
@@ -33,7 +33,7 @@
 
 ## 2. Firebase Auth & Firestore Emulator Suite
 - **Command:** `npx firebase emulators:exec --project demo-bamboonomic-staging --only auth,firestore "node --test tests/bamboonomic.emulator.test.mjs"`
-- **Result:** **1/1 PASSED, 0 FAILED (`15.93s` test / `17.02s` runner)**
+- **Result:** **1/1 PASSED, 0 FAILED (`9.55s` test / `11.14s` runner)**
 - **Verified against real local Auth Emulator (`127.0.0.1:9099`) and Firestore Emulator (`127.0.0.1:8080`) with `firestore.rules`:**
   - Auth account creation & sign-in.
   - `PERMISSION_DENIED` on direct client tampering (`bmcBalance > 0`, `kycStatus: 'verified'`, `isAdmin: true`, `reward_ledger`).
