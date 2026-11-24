@@ -7,13 +7,13 @@
 
 ---
 
-## Overall Status: `READY FOR PRODUCTION STAGE 1 ROLLOUT (PENDING OWNER DEPLOY APPROVAL)`
+## Overall Status: `NO-GO FOR IMMEDIATE PRODUCTION DEPLOY` (`GO` FOR CONTROLLED PILOT AFTER OWNER PREREQUISITES)
 
-All Stage 1 code, 17-activity integrations, Vercel Hobby 12-function consolidation, staging environment isolation (`bamboochain-staging`), live Preview E2E tests (Phase 3: 9/9 + Phase 3.1 Admin: 7/7), unit/Midtrans regression tests (33/33), Firebase Emulator tests (1/1), and `npm run build` have **passed**.
+All Stage 1 code, 17-activity integrations, Vercel Hobby 12-function consolidation, staging environment isolation (`bamboochain-staging`), live Preview E2E tests (Phase 3: 9/9 + Phase 3.1 Admin: 7/7), unit/Midtrans regression tests (33/33), Firebase Emulator tests (1/1), and `npm run build` have **passed**. However, Phase 4 Production Audit identified missing Vercel Production environment variables that currently block Production build/deploy.
 
-### Remaining Owner-Executed Rollout Gates
-1. **Verify Production Env Vars in Vercel:** Confirm `VITE_FIREBASE_*`, `FIREBASE_PROJECT_ID` (`bamboochain-official`), `FIREBASE_SERVICE_ACCOUNT`, and `JWT_SECRET` (`>= 64` chars) in Vercel **Production** Environment Variables.
-2. **Sync Admin Custom Claims & Deploy `firestore.rules` to `bamboochain-official`:** Run the out-of-band Custom Claims sync on verified production admin UIDs, backup existing rules, and deploy `firestore.rules` only when ready to go live.
+### Remaining Owner-Executed Rollout Gates (Required Before `GO`)
+1. **Add Missing Production Env Vars in Vercel (`website-yayasan` -> Production):** Add all 6 `VITE_FIREBASE_*` variables for `bamboochain-official` (currently missing — `vite.config.js` will block Production build without them) and `JWT_SECRET` (64+ chars, currently missing — `/api/wallet/*`, `/api/game/*`, `/api/oauth/*` fail closed with `503`).
+2. **Backup, Sync Admin Custom Claims & Deploy `firestore.rules` to `bamboochain-official`:** Follow `BAMBOONOMIC_PRODUCTION_DEPLOYMENT_RUNBOOK.md`.
 3. **Stage 2 On-Chain Payouts:** Remains intentionally disabled (`503 ONCHAIN_PAYOUT_DISABLED`) until Treasury Signer and conversion policy are explicitly authorized.
 
 ---
