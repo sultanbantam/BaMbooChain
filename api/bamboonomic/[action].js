@@ -38,6 +38,9 @@ export default async function handler(req, res) {
 
   const rawActionPre = String(req.query.action || '').replace(/^\/+|\/+$/g, '');
   if (req.method === 'GET' && rawActionPre === 'runtime-health') {
+    if (process.env.VERCEL_ENV === 'production') {
+      return res.status(404).json({ error: 'Not found' });
+    }
     let saProjectId = null;
     let saValid = false;
     try {

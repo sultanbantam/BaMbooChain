@@ -2,19 +2,19 @@
 
 **Branch:** `bamboonomic-phase2`  
 **Contract:** `0x812d9709f0A53982606b823Ee61d5CA216F7F9c0` (BNB Smart Chain `0x38` — untouched)  
-**Stage 2 On-Chain Conversion & Treasury Signer:** **DISABLED (`503 ONCHAIN_PAYOUT_DISABLED`)**
+**Stage 2 On-Chain Conversion & Treasury Signer:** **DISABLED (`503 ONCHAIN_PAYOUT_DISABLED`)**  
+**Latest Verified Staging Preview:** `https://website-yayasan-cd09kfu6k-sultanbantams-projects.vercel.app`
 
 ---
 
-## Overall Status: `READY FOR STAGING DEPLOYMENT`
+## Overall Status: `READY FOR PRODUCTION STAGE 1 ROLLOUT (PENDING OWNER DEPLOY APPROVAL)`
 
-The Stage 1 Internal Reward Wallet codebase, all 17 activity integrations, server-side balance endpoints, `503 ONCHAIN_PAYOUT_DISABLED` payout guard, security rules, and automated/emulator test suites are complete and passing. Stage 2 on-chain payouts and Treasury Signer remain intentionally disabled until explicitly authorized by the project owner.
+All Stage 1 code, 17-activity integrations, Vercel Hobby 12-function consolidation, staging environment isolation (`bamboochain-staging`), live Preview E2E tests (9/9 scenarios), unit/Midtrans regression tests (33/33), Firebase Emulator tests (1/1), and `npm run build` have **passed**.
 
-### Pre-Live Operational Actions (Owner Executed)
-1. **Complete Staging Environment Credentials & IAM (`bamboochain-staging`):** Authenticate `firebase login`, enable Firestore/Auth APIs on `bamboochain-staging`, deploy `firestore.rules` to `bamboochain-staging`, and populate `VITE_FIREBASE_*`, `FIREBASE_PROJECT_ID`, `FIREBASE_SERVICE_ACCOUNT`, and `JWT_SECRET` in Vercel **Preview** (`BAMBOONOMIC_STAGING_ENVIRONMENT_SETUP.md`).
-2. **Verify Production Secrets in Vercel:** Confirm `JWT_SECRET`, `FIREBASE_PROJECT_ID`, `VITE_FIREBASE_*`, and `FIREBASE_SERVICE_ACCOUNT` in Vercel **Production** Environment Variables before promoting to production.
-3. **Sync Firebase Auth Custom Claims & Deploy `firestore.rules`:** Apply Custom Claims (`admin: true`, `role: 'admin_yayasan'`) to verified admin UIDs before deploying `firestore.rules` to `bamboochain-official`.
-4. **Stage 2 On-Chain Payouts:** Remains disabled (`503 ONCHAIN_PAYOUT_DISABLED`) pending explicit owner approval and Treasury Signer setup.
+### Remaining Owner-Executed Rollout Gates
+1. **Verify Production Env Vars in Vercel:** Confirm `VITE_FIREBASE_*`, `FIREBASE_PROJECT_ID` (`bamboochain-official`), `FIREBASE_SERVICE_ACCOUNT`, and `JWT_SECRET` (`>= 64` chars) in Vercel **Production** Environment Variables.
+2. **Sync Admin Custom Claims & Deploy `firestore.rules` to `bamboochain-official`:** Run the out-of-band Custom Claims sync on verified production admin UIDs, backup existing rules, and deploy `firestore.rules` only when ready to go live.
+3. **Stage 2 On-Chain Payouts:** Remains intentionally disabled (`503 ONCHAIN_PAYOUT_DISABLED`) until Treasury Signer and conversion policy are explicitly authorized.
 
 ---
 
@@ -22,11 +22,9 @@ The Stage 1 Internal Reward Wallet codebase, all 17 activity integrations, serve
 
 | Area | Status | Notes |
 |---|---|---|
-| 17 Activity Categories (`ACT01`–`ACT17`) | **Implemented & Tested (22/22)** | Auto-verified & manual-review flows complete |
-| Client-side balance / referral mutations | **Migrated (0 direct increments in `src/`)** | All moved to `/api/bamboonomic/balance-*` |
-| Fail-closed `JWT_SECRET` across `api/` | **Implemented & Tested** | Returns `503` when `JWT_SECRET` unset |
-| User & Admin Dashboards (incl. Ledger & Reversal) | **Implemented** | `BamboonomicDashboardPage` + `BamboonomicAdminPanel` (`admin-overview`) |
-| `firestore.rules` & Firebase Emulator Suite | **1/1 Passed (`15.93s`)** | Real Auth + Firestore Rules (`demo-bamboonomic-staging`) |
-| Unit & Integration Suite (`tests/bamboonomic.test.mjs`) | **22/22 Passed (`851.05ms`)** | Covers all 17 categories, concurrency, RBAC, anti-fraud |
-| `npm run build` | **Passed** | Clean Vite production bundle |
-| Production `firestore.rules` & Stage 2 Treasury Signer | **Blocked (Pending Owner Approval)** | Intentionally not deployed / not activated |
+| 17 Activity Categories (`ACT01`–`ACT17`) | **Verified Live on Staging + Unit (33/33)** | Auto-verified & manual-review flows |
+| Server-Side Balance & Concurrency | **Verified Live on Staging** | `1x 201, 1x 409` concurrent claims, zero negative balance |
+| Live `firestore.rules` on `bamboochain-staging` | **Verified Live (`PERMISSION_DENIED`)** | Protected fields & `reward_*` blocked from client |
+| Vercel Hobby 12-Function Limit (`api/payment/[action].js`) | **Deployed & Ready** | 12/12 functions, Midtrans routes preserved |
+| `runtime-health` Non-Prod Guard | **Implemented** | Returns `404` when `VERCEL_ENV === 'production'` |
+| Production `firestore.rules` & Stage 2 Signer | **Held (Pending Owner Approval)** | Never touched `bamboochain-official` |
