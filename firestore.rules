@@ -53,6 +53,7 @@ service cloud.firestore {
     match /reward_claims/{claimId} { allow read: if isSignedIn() && (resource.data.user_id == request.auth.uid || isServerAdmin()); allow write: if false; }
     match /reward_payouts/{payoutId} { allow read: if isSignedIn() && (resource.data.user_id == request.auth.uid || isServerAdmin()); allow write: if false; }
     match /reward_admin_logs/{logId} { allow read: if isServerAdmin(); allow write: if false; }
+    match /ai_usage_logs/{logId} { allow read: if isServerAdmin(); allow write: if false; }
     match /reward_conversion_policies/{docId} { allow read: if isSignedIn(); allow write: if false; }
     match /reward_conversion_snapshots/{docId} { allow read: if isSignedIn() && (resource.data.uid == request.auth.uid || isServerAdmin()); allow write: if false; }
     match /reward_conversion_requests/{docId} { allow read: if isSignedIn() && (resource.data.uid == request.auth.uid || isServerAdmin()); allow write: if false; }
@@ -73,7 +74,7 @@ service cloud.firestore {
     match /boomboom_trips/{docId} { allow read, create, update: if isSignedIn(); }
     match /boomboom_ratings/{docId} { allow read, create: if isSignedIn(); }
     match /boomboom_rewards/{docId} { allow read, create, update: if isSignedIn(); }
-    match /boomboom_payments/{docId} { allow read, create, update: if isSignedIn(); }
+    match /boomboom_payments/{docId} { allow read: if isSignedIn(); allow write: if isServerAdmin(); }
     match /boomboom_incidents/{docId} { allow read, create, update: if isSignedIn(); }
     match /boomboom_complaints/{docId} { allow read, create, update: if isSignedIn(); }
     match /boomboom_audit_logs/{docId} { allow read, create: if isSignedIn(); }
@@ -98,11 +99,66 @@ service cloud.firestore {
     match /community_events/{docId} { allow read: if true; allow create: if isSignedIn(); allow update: if isServerAdmin(); }
     match /event_registrations/{docId} { allow read, create: if isSignedIn(); }
     match /event_attendance/{docId} { allow read, create: if isSignedIn(); }
-    match /event_transactions/{docId} { allow read, create: if isSignedIn(); }
+    match /event_transactions/{docId} { allow read: if isSignedIn(); allow write: if isServerAdmin(); }
     match /event_gallery/{docId} { allow read: if true; allow create: if isSignedIn(); }
-    match /marketplace_products/{docId} { allow read: if true; allow create, update: if isSignedIn(); }
+    match /marketplace_products/{docId} {
+      allow read: if true;
+      allow create: if isSignedIn() && (
+        isServerAdmin() || (
+          (!('merchantType' in request.resource.data) || request.resource.data.merchantType != 'ysnj') &&
+          (!('isYsnjProduct' in request.resource.data) || request.resource.data.isYsnjProduct != true)
+        )
+      );
+      allow update: if isServerAdmin() || (
+        isSignedIn() &&
+        (!('merchantType' in resource.data) || resource.data.merchantType != 'ysnj') &&
+        (!('isYsnjProduct' in resource.data) || resource.data.isYsnjProduct != true) &&
+        (!('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['merchantType', 'isYsnjProduct', 'ownerUid'])
+      );
+      allow delete: if isServerAdmin() || (
+        isSignedIn() &&
+        (!('merchantType' in resource.data) || resource.data.merchantType != 'ysnj') &&
+        (!('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid)
+      );
+    }
     match /marketplace_shops/{docId} { allow read: if true; allow create, update: if isSignedIn(); }
-    match /marketplace_orders/{docId} { allow read, create, update: if isSignedIn(); }
+    match /marketplace_orders/{docId} {
+      allow read: if isSignedIn() && (resource.data.buyerUid == request.auth.uid || resource.data.userId == request.auth.uid || isServerAdmin());
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.provider != 'doku'
+        && (!('paymentState' in request.resource.data) || request.resource.data.paymentState == 'not_started')
+        && (!('status' in request.resource.data) || request.resource.data.status == 'pending');
+      allow update: if isServerAdmin();
+      allow delete: if false;
+    }
+    match /payment_intents/{docId} { allow read: if isServerAdmin(); allow write: if false; }
+    match /payment_intent_ids/{docId} { allow read: if isServerAdmin(); allow write: if false; }
+    match /payment_intent_idempotency/{docId} { allow read: if isServerAdmin(); allow write: if false; }
+    match /provider_transactions/{docId} { allow read: if isServerAdmin(); allow write: if false; }
+    match /webhook_events/{docId} { allow read: if isServerAdmin(); allow write: if false; }
+    match /marketplace_audit_events/{docId} { allow read: if isServerAdmin(); allow write: if false; }
+    match /payment_products/{docId} { allow read: if true; allow write: if isServerAdmin(); }
+    match /payment_orders/{docId} {
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isServerAdmin());
+      allow write: if false;
+    }
+    match /payment_refunds/{docId} { allow read: if isServerAdmin(); allow write: if false; }
+    match /payment_audit_logs/{docId} { allow read: if isServerAdmin(); allow write: if false; }
+    match /payment_rate_limits/{docId} { allow read, write: if false; }
+    match /academy_enrollments/{docId} {
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isServerAdmin());
+      allow write: if false;
+    }
+    match /cibarani_payment_fulfillments/{docId} {
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isServerAdmin());
+      allow write: if false;
+    }
+    match /b2b_preorders/{docId} {
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isServerAdmin());
+      allow write: if false;
+    }
     match /marketplace_chats/{docId} { allow read, create, update: if isSignedIn(); }
     match /marketplace_bursa/{docId} { allow read: if true; allow write: if isSignedIn(); }
     match /dao_proposals/{docId} { allow read: if true; allow create, update: if isSignedIn(); }

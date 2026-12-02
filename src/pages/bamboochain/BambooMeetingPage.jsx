@@ -5,6 +5,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { collection, addDoc, onSnapshot, query, orderBy, limit, serverTimestamp } from 'firebase/firestore';
 import { db } from '../../firebase/config';
+import { callServerAiChat } from '../../services/aiClient';
 
 const RANDOM_ROOMS = [
   'bambu-lestari',
@@ -491,91 +492,52 @@ const BambooMeetingPage = () => {
     }
 
     const groqApiKey = import.meta.env.VITE_GROQ_API_KEY;
-    const openaiApiKey = import.meta.env.VITE_OPENAI_API_KEY;
-
-    let apiKey = openaiApiKey;
-    let endpoint = 'http://62.169.23.77:8011/v1/chat/completions'; // 🛡️ AI Shield Proxy
-    let model = 'gpt-4o-mini';
-
-    const isOpenAiActive = (openaiApiKey && openaiApiKey !== 'PASTE_OPENAI_KEY_DISINI') || (groqApiKey && groqApiKey.startsWith('sk-'));
     const isGroqActive = groqApiKey && groqApiKey !== 'PASTE_GROQ_KEY_DISINI' && !groqApiKey.startsWith('sk-');
 
-    if (isOpenAiActive) {
-      if (groqApiKey && groqApiKey.startsWith('sk-')) {
-        apiKey = groqApiKey;
+    const meetingMessages = [
+      {
+        role: 'system',
+        content: language === 'id'
+          ? 'Anda adalah Asisten Notulen AI untuk BaMbooChain. Buatlah notulen rapat resmi terformat Markdown berdasarkan transkrip percakapan yang diberikan. Struktur notulen harus meliputi: Judul Rapat (sesuaikan dengan konteks), Tanggal, Ruang Rapat, Topik Utama, Keputusan Rapat, dan Tindak Lanjut (Action Items dengan PIC jika ada). Gunakan Bahasa Indonesia yang sopan dan profesional.'
+          : `You are an AI Minutes Assistant for BaMbooChain. Create official meeting minutes formatted in Markdown based on the provided conversation transcript. The minutes structure must include: Meeting Title (adjust to context), Date, Meeting Room, Main Topics, Meeting Decisions, and Action Items (with PIC if any). Use polite and professional ${language === 'jp' ? 'Japanese' : 'English'}.`
+      },
+      {
+        role: 'user',
+        content: language === 'id'
+          ? `Berikut adalah transkrip rapat:\n\n${transcriptText}\n\nBuatkan notulen rapat resminya sekarang.`
+          : `Here is the meeting transcript:\n\n${transcriptText}\n\nCreate the official meeting minutes now.`
       }
-    } else if (isGroqActive) {
-      apiKey = groqApiKey;
-      endpoint = 'https://api.groq.com/openai/v1/chat/completions';
-      model = 'llama-3.3-70b-versatile';
-    } else {
-      apiKey = null;
-    }
-
-    if (!apiKey) {
-      setTimeout(() => {
-        const mockSummary = `### 📋 NOTULEN RAPAT BAMBOO MEETING (LOKAL STANDAR)
-**Tanggal:** ${new Date().toLocaleDateString('id-ID', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
-**Ruang Rapat:** ${roomName}
-
----
-
-#### 1. TOPIK / AGENDA UTAMA
-* Evaluasi Pembibitan Bambu & Monitoring Telemetri IoT Lahan Lereng Bukit.
-* Tokenisasi Hijau BaMbooChain & Verifikasi Validasi Bibit Baru.
-
-#### 2. KEPUTUSAN RAPAT
-* Sensor kelembaban tanah LoRaWAN dipastikan berjalan normal dengan kelembaban optimal 45%.
-* Pengajuan sertifikat karbon hijau dan tokenisasi untuk 120 bambu apus disetujui untuk diproses minggu depan.
-* Kolaborasi audit fisik direncanakan bulan depan bersama dinas kehutanan.
-
-#### 3. TINDAK LANJUT (ACTION ITEMS)
-* **Velant:** Terus memantau telemetri IoT dan memastikan log offline berjalan pada aplikasi mobile petani. (Tenggat: Segera)
-* **Kang Cecep:** Menyinkronkan koordinat GPS rumpun bambu baru ke sistem verifikasi BaMbooChain. (Tenggat: 3 hari)
-* **Abah:** Memfinalisasi draf MoU kerja sama dengan mitra pembeli bambu laminasi dan dana talangan pupuk organik cair. (Tenggat: 1 minggu)
-
----
-*Catatan: Notulen ini dibuat otomatis menggunakan Asisten Notulen AI BaMbooChain (Offline Fallback).*`;
-        setAiSummary(mockSummary);
-        setIsLoadingSummary(false);
-      }, 2000);
-      return;
-    }
+    ];
 
     try {
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`
-        },
-        body: JSON.stringify({
-          model: model,
-          messages: [
-            {
-              role: 'system',
-              content: language === 'id'
-                ? 'Anda adalah Asisten Notulen AI untuk BaMbooChain. Buatlah notulen rapat resmi terformat Markdown berdasarkan transkrip percakapan yang diberikan. Struktur notulen harus meliputi: Judul Rapat (sesuaikan dengan konteks), Tanggal, Ruang Rapat, Topik Utama, Keputusan Rapat, dan Tindak Lanjut (Action Items dengan PIC jika ada). Gunakan Bahasa Indonesia yang sopan dan profesional.'
-                : `You are an AI Minutes Assistant for BaMbooChain. Create official meeting minutes formatted in Markdown based on the provided conversation transcript. The minutes structure must include: Meeting Title (adjust to context), Date, Meeting Room, Main Topics, Meeting Decisions, and Action Items (with PIC if any). Use polite and professional ${language === 'jp' ? 'Japanese' : 'English'}.`
-            },
-            {
-              role: 'user',
-              content: language === 'id'
-                ? `Berikut adalah transkrip rapat:\n\n${transcriptText}\n\nBuatkan notulen rapat resminya sekarang.`
-                : `Here is the meeting transcript:\n\n${transcriptText}\n\nCreate the official meeting minutes now.`
-            }
-          ],
-          temperature: 0.3,
-          max_tokens: 1500
-        })
-      });
-
-      if (!response.ok) {
-        throw new Error(`Groq API error: ${response.statusText}`);
+      let result = '';
+      if (isGroqActive) {
+        const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${groqApiKey}`
+          },
+          body: JSON.stringify({
+            model: 'llama-3.3-70b-versatile',
+            messages: meetingMessages,
+            temperature: 0.3,
+            max_tokens: 1200
+          })
+        });
+        if (!response.ok) {
+          throw new Error(`Groq API error: ${response.statusText}`);
+        }
+        const data = await response.json();
+        result = data.choices[0].message.content;
+      } else {
+        const data = await callServerAiChat({
+          feature: 'meeting',
+          messages: meetingMessages.filter((m) => m.role !== 'system'),
+          options: { language }
+        });
+        result = data.content;
       }
-
-      const data = await response.json();
-      const result = data.choices[0].message.content;
       setAiSummary(result);
     } catch (error) {
       console.error('Error generating AI Summary:', error);

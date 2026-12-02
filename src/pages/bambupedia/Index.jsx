@@ -7,6 +7,7 @@ import { db } from '../../firebase/config';
 import { collection, query, getDocs, limit, orderBy } from 'firebase/firestore';
 import { PROJECTS } from '../../data/projectsData';
 import { getApprovedKnowledgeItems, searchKnowledge } from '../../utils/knowledgeService';
+import { callServerAiChat } from '../../services/aiClient';
 
 // ─── BASIS PENGETAHUAN BAMBU ─────────────────────────────────────────────────
 const BAMBOO_KB = [
@@ -135,14 +136,11 @@ Token BMC lahir bukan dari ketiadaan utilitas layaknya Meme Coin, melainkan dipa
   },
 ];
 
-// ─── AI ENGINE CONFIGURATION (OPENAI & GROQ) ──────────────────────────────
+// ─── AI ENGINE CONFIGURATION (SERVER-SIDE OPENAI PROXY & GROQ) ───────────────
 const GROQ_API_KEY = import.meta.env.VITE_GROQ_API_KEY;
-const OPENAI_API_KEY = import.meta.env.VITE_OPENAI_API_KEY;
-
-const isOpenAiActive = (OPENAI_API_KEY && OPENAI_API_KEY !== 'PASTE_OPENAI_KEY_DISINI') || (GROQ_API_KEY && GROQ_API_KEY.startsWith('sk-'));
 const isGroqActive = GROQ_API_KEY && GROQ_API_KEY !== 'PASTE_GROQ_KEY_DISINI' && !GROQ_API_KEY.startsWith('sk-');
-const usingAI = isOpenAiActive || isGroqActive;
-const aiProvider = isOpenAiActive ? 'openai' : (isGroqActive ? 'groq' : null);
+const usingAI = true;
+const aiProvider = isGroqActive ? 'groq' : 'openai';
 
 const getBambooSystemPrompt = (language) => {
   if (language === 'id') {
@@ -216,35 +214,38 @@ const callGroqAI = async (question, history, contextData = '', language = 'id') 
     { role: 'user', content: question },
   ];
 
-  let apiKey = OPENAI_API_KEY;
-  let endpoint = 'https://api.openai.com/v1/chat/completions';
-  let model = 'gpt-4o-mini';
-
   if (aiProvider === 'groq') {
-    apiKey = GROQ_API_KEY;
-    endpoint = 'https://api.groq.com/openai/v1/chat/completions';
-    model = 'llama-3.3-70b-versatile';
-  } else if (GROQ_API_KEY && GROQ_API_KEY.startsWith('sk-')) {
-    apiKey = GROQ_API_KEY;
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${GROQ_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: 'llama-3.3-70b-versatile',
+        messages,
+        temperature: 0.4,
+        max_tokens: 600,
+      }),
+    });
+    if (!res.ok) throw new Error(`AI API error: ${res.status}`);
+    const data = await res.json();
+    return data.choices[0].message.content;
   }
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: model,
-      messages,
-      temperature: 0.4,
-      max_tokens: 600,
-    }),
+  const serverMessages = [
+    ...history.slice(-6).map((m) => ({
+      role: m.role === 'assistant' ? 'assistant' : 'user',
+      content: m.text
+    })),
+    { role: 'user', content: question }
+  ];
+  const data = await callServerAiChat({
+    feature: 'bambupedia',
+    messages: serverMessages,
+    options: { language, contextData }
   });
-
-  if (!res.ok) throw new Error(`AI API error: ${res.status}`);
-  const data = await res.json();
-  return data.choices[0].message.content;
+  return data.content;
 };
 
 // Fallback lokal jika tidak ada Groq key

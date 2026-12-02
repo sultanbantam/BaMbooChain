@@ -53,6 +53,7 @@ const EventRegistrationModal = ({ isOpen, onClose, eventData }) => {
     transportMode: '',
     transportOther: '',
     activities: {},
+    activityOther: '',
     agreement: false
   });
 
@@ -67,39 +68,48 @@ const EventRegistrationModal = ({ isOpen, onClose, eventData }) => {
   const isFGD = eventId === 'fgd-rumah-modular-2026';
   const isFieldVisit = eventTitle?.includes('Field Visit');
   const isUganda = eventTitle?.toLowerCase().includes('uganda');
+  const isFreeEvent = isFGD || isFieldVisit || eventData?.isPaid === false;
   
   const userBmcBalance = Number(user?.bmcBalance || 0);
+  const formattedBmcBalance = Number(userBmcBalance.toFixed(4));
   const hasClaimedKodiba = Boolean(user && (user.hasClaimedKodiba || (user.transactions || []).some(t => t.description?.toLowerCase().includes('kodiba') || t.description?.toLowerCase().includes('airdrop'))));
   const isKodibaMember = Boolean(user && ((user.stakedBalance || 0) >= 10 || user.kodibaTier || hasClaimedKodiba || userBmcBalance >= 10 || (user.transactions || []).some(t => t.type === 'Fiat')));
 
-  let baseCostNum = 750000;
-  if (eventData?.ticketPrice) {
-    const parsed = parseInt(String(eventData.ticketPrice).replace(/\D/g, ''), 10);
-    if (!isNaN(parsed) && parsed > 0) baseCostNum = parsed;
-  } else if (isHBD) {
-    baseCostNum = 500000;
+  let baseCostNum = isFreeEvent ? 0 : 750000;
+  if (!isFreeEvent) {
+    if (eventData?.ticketPrice) {
+      const parsed = parseInt(String(eventData.ticketPrice).replace(/\D/g, ''), 10);
+      if (!isNaN(parsed) && parsed > 0) baseCostNum = parsed;
+    } else if (isHBD) {
+      baseCostNum = 500000;
+    }
   }
 
   let isTba = false;
-  if (isDiburuan || isHBN) isTba = true;
+  if (!isFreeEvent && (isDiburuan || isHBN)) isTba = true;
 
   // KoDiBa 20% discount
-  const discountAmount = isKodibaMember ? Math.round(baseCostNum * 0.2) : 0;
-  const costAfterDiscount = baseCostNum - discountAmount;
+  const discountAmount = (!isFreeEvent && isKodibaMember) ? Math.round(baseCostNum * 0.2) : 0;
+  const costAfterDiscount = Math.max(0, baseCostNum - discountAmount);
 
   // 10 BMC deduction from KoDiBa claim = Rp 150.000 discount
-  const bmcDeductionAmount = (useBmcDeduction && userBmcBalance >= 10) ? Math.min(150000, costAfterDiscount) : 0;
+  const bmcDeductionAmount = (!isFreeEvent && useBmcDeduction && userBmcBalance >= 10) ? Math.min(150000, costAfterDiscount) : 0;
   const finalCostNum = Math.max(0, costAfterDiscount - bmcDeductionAmount);
   
   // Full BMC ticket cost
-  let eventCostBmc = eventData?.ticketBmc ? parseInt(String(eventData.ticketBmc).replace(/\D/g, ''), 10) : (Math.round(baseCostNum / 18099));
-  if (isKodibaMember) eventCostBmc = Math.max(1, Math.round(eventCostBmc * 0.8));
+  let eventCostBmc = 0;
+  if (!isFreeEvent) {
+    eventCostBmc = eventData?.ticketBmc ? parseInt(String(eventData.ticketBmc).replace(/\D/g, ''), 10) : (Math.round(baseCostNum / 18099));
+    if (isKodibaMember) eventCostBmc = Math.max(1, Math.round(eventCostBmc * 0.8));
+  }
 
   const formatRupiah = (num) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(num);
   
-  let eventCostDisplay = isTba ? 'Rp ...... (Menunggu Konfirmasi)' : (
-    paymentMethod === 'bmc_full' ? `${eventCostBmc} BMC (Lunas via Saldo BMC)` : formatRupiah(finalCostNum)
-  );
+  let eventCostDisplay = isFreeEvent
+    ? 'Gratis (Didanai Kas / Sponsor)'
+    : isTba
+      ? 'Rp ...... (Menunggu Konfirmasi)'
+      : (paymentMethod === 'bmc_full' ? `${eventCostBmc} BMC (Lunas via Saldo BMC)` : formatRupiah(finalCostNum));
 
   let statementText = "Saya menyatakan bersedia mengikuti seluruh rangkaian kegiatan dan mematuhi aturan yang berlaku.";
   if (isHBD) statementText = "Saya menyatakan bersedia mengikuti seluruh rangkaian kegiatan Hari Bambu Dunia di Kasepuhan Cibarani dan mematuhi aturan adat.";
@@ -123,7 +133,8 @@ const EventRegistrationModal = ({ isOpen, onClose, eventData }) => {
     'Diskusi lingkungan',
     'Relawan kegiatan',
     'Adventure',
-    'Semua kegiatan'
+    'Semua kegiatan',
+    'Lainnya'
   ];
 
   const meetingPoint = eventData?.location || "Lokasi Event";
@@ -137,7 +148,8 @@ const EventRegistrationModal = ({ isOpen, onClose, eventData }) => {
         const actName = name.replace('activity_', '');
         setFormData(prev => ({
           ...prev,
-          activities: { ...prev.activities, [actName]: checked }
+          activities: { ...prev.activities, [actName]: checked },
+          ...(actName === 'Lainnya' && !checked ? { activityOther: '' } : {})
         }));
       } else {
         setFormData(prev => ({ ...prev, [name]: checked }));
@@ -147,11 +159,22 @@ const EventRegistrationModal = ({ isOpen, onClose, eventData }) => {
     }
   };
 
-  const handleNext = () => setStep(prev => prev + 1);
-  const handlePrev = () => setStep(prev => prev - 1);
+  const handleNext = () => {
+    if (step === 3 && formData.activities['Lainnya'] && !formData.activityOther.trim()) {
+      alert("Mohon sebutkan aktivitas lainnya yang Anda minati.");
+      return;
+    }
+    setStep(prev => Math.min(4, prev + 1));
+  };
+  const handlePrev = () => setStep(prev => Math.max(1, prev - 1));
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (formData.activities['Lainnya'] && !formData.activityOther.trim()) {
+      alert("Mohon sebutkan aktivitas lainnya yang Anda minati.");
+      setStep(3);
+      return;
+    }
     if (!formData.agreement) {
       alert("Anda harus menyetujui pernyataan peserta sebelum melanjutkan.");
       return;
@@ -162,7 +185,11 @@ const EventRegistrationModal = ({ isOpen, onClose, eventData }) => {
       // Get selected activities
       const selectedActivities = Object.entries(formData.activities)
         .filter(([_, isChecked]) => isChecked)
-        .map(([key, _]) => key);
+        .map(([key]) =>
+          key === 'Lainnya' && formData.activityOther.trim()
+            ? `Lainnya: ${formData.activityOther.trim()}`
+            : key
+        );
 
       const submissionData = {
         userId: user?.id || 'guest',
@@ -186,16 +213,16 @@ const EventRegistrationModal = ({ isOpen, onClose, eventData }) => {
            bmcDeduction: bmcDeductionAmount,
            finalCost: finalCostNum,
            isKodibaMember,
-           paymentMethod
+           paymentMethod: isFreeEvent ? 'free' : paymentMethod
         },
-        status: 'pending_payment',
+        status: isFreeEvent ? 'confirmed' : 'pending_payment',
         timestamp: serverTimestamp()
       };
 
       submissionData.eventId = eventId;
 
       // Deduct BMC from user balance if selected
-      if (paymentMethod === 'bmc_full' && spendBmc) {
+      if (!isFreeEvent && paymentMethod === 'bmc_full' && spendBmc) {
         const spent = await spendBmc(eventCostBmc, `Pembayaran Tiket Event: ${eventTitle}`);
         if (!spent) {
           setIsSubmitting(false);
@@ -317,8 +344,14 @@ const EventRegistrationModal = ({ isOpen, onClose, eventData }) => {
       borderTop: '1px solid #2e382e',
       display: 'flex',
       justifyContent: 'space-between',
+      alignItems: 'center',
+      gap: '12px',
       backgroundColor: '#0d120d',
-      boxSizing: 'border-box'
+      boxSizing: 'border-box',
+      flexShrink: 0,
+      position: 'relative',
+      zIndex: 10,
+      pointerEvents: 'auto'
     },
     input: {
       width: '100%',
@@ -339,24 +372,39 @@ const EventRegistrationModal = ({ isOpen, onClose, eventData }) => {
     },
     btnPrimary: {
       padding: '12px 24px',
+      minHeight: '44px',
       backgroundColor: '#51cf66',
       color: 'black',
       border: 'none',
       borderRadius: '12px',
       fontWeight: 'bold',
       cursor: 'pointer',
-      display: 'flex',
+      display: 'inline-flex',
       alignItems: 'center',
-      gap: '8px'
+      justifyContent: 'center',
+      gap: '8px',
+      touchAction: 'manipulation',
+      pointerEvents: 'auto',
+      position: 'relative',
+      zIndex: 11
     },
     btnSecondary: {
       padding: '12px 24px',
+      minHeight: '44px',
       backgroundColor: 'transparent',
       color: '#adb5bd',
       border: '1px solid #444',
       borderRadius: '12px',
       fontWeight: 'bold',
-      cursor: 'pointer'
+      cursor: 'pointer',
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: '8px',
+      touchAction: 'manipulation',
+      pointerEvents: 'auto',
+      position: 'relative',
+      zIndex: 11
     },
     stepIndicator: {
       display: 'flex',
@@ -400,7 +448,7 @@ const EventRegistrationModal = ({ isOpen, onClose, eventData }) => {
     switch(step) {
       case 1:
         return (
-          <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }}>
+          <motion.div key="step-1" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }}>
             <h3 style={{ fontSize: '1.5rem', fontWeight: 'bold', marginBottom: '25px', color: '#51cf66' }}>A. Identitas Peserta</h3>
             <label style={styles.label}>Nama Lengkap *</label>
             <input required style={styles.input} name="fullName" value={formData.fullName} onChange={handleChange} placeholder="Sesuai KTP" />
@@ -417,7 +465,7 @@ const EventRegistrationModal = ({ isOpen, onClose, eventData }) => {
         );
       case 2:
         return (
-          <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }}>
+          <motion.div key="step-2" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }}>
             <h3 style={{ fontSize: '1.5rem', fontWeight: 'bold', marginBottom: '25px', color: '#51cf66' }}>B. Informasi Kedatangan</h3>
             <p style={{ color: '#adb5bd', fontSize: '0.9rem', marginBottom: '20px' }}>Titik kumpul berada di {meetingPoint}.</p>
             
@@ -451,7 +499,7 @@ const EventRegistrationModal = ({ isOpen, onClose, eventData }) => {
         );
       case 3:
         return (
-          <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }}>
+          <motion.div key="step-3" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }}>
             <h3 style={{ fontSize: '1.5rem', fontWeight: 'bold', marginBottom: '25px', color: '#51cf66' }}>C. Pilihan Aktivitas</h3>
             <p style={{ color: '#adb5bd', fontSize: '0.9rem', marginBottom: '20px' }}>Pilih aktivitas yang paling Anda minati selama event (bisa lebih dari satu):</p>
             
@@ -468,15 +516,28 @@ const EventRegistrationModal = ({ isOpen, onClose, eventData }) => {
                   <span style={{ fontSize: '1rem' }}>{act}</span>
                 </label>
               ))}
+
+              {formData.activities['Lainnya'] && (
+                <input
+                  required
+                  style={{ ...styles.input, marginTop: '4px', marginBottom: 0 }}
+                  name="activityOther"
+                  value={formData.activityOther}
+                  onChange={handleChange}
+                  placeholder="Sebutkan aktivitas lainnya yang Anda minati..."
+                />
+              )}
             </div>
           </motion.div>
         );
       case 4:
         return (
-          <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }}>
-            <h3 style={{ fontSize: '1.5rem', fontWeight: 'bold', marginBottom: '25px', color: '#51cf66' }}>D. Pernyataan & Pembayaran</h3>
+          <motion.div key="step-4" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }}>
+            <h3 style={{ fontSize: '1.5rem', fontWeight: 'bold', marginBottom: '25px', color: '#51cf66' }}>
+              {isFreeEvent ? 'D. Pernyataan & Konfirmasi' : 'D. Pernyataan & Pembayaran'}
+            </h3>
             
-            {!isTba && !isFGD && !isFieldVisit && (
+            {!isFreeEvent && !isTba && (
               isKodibaMember ? (
                 <div style={{ backgroundColor: '#ebfbee', border: '1px solid #51cf66', padding: '18px', borderRadius: '16px', marginBottom: '25px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
@@ -493,7 +554,7 @@ const EventRegistrationModal = ({ isOpen, onClose, eventData }) => {
                   <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', padding: '12px 16px', border: '1px solid #b2f2bb', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
                     <div>
                       <div style={{ fontSize: '0.85rem', color: '#333', fontWeight: 'bold' }}>
-                        🪙 Saldo BMC Anda: <span style={{ color: '#0ca678' }}>{userBmcBalance} BMC</span>
+                        🪙 Saldo BMC Anda: <span style={{ color: '#0ca678' }}>{formattedBmcBalance} BMC</span>
                       </div>
                       <div style={{ fontSize: '0.78rem', color: '#666' }}>
                         {userBmcBalance >= 10 ? 'Anda dapat menukarkan 10 BMC untuk potongan langsung Rp 150.000!' : 'Klaim Airdrop di KoDiBa untuk mendapatkan tambahan BMC gratis.'}
@@ -566,7 +627,7 @@ const EventRegistrationModal = ({ isOpen, onClose, eventData }) => {
 
             <div style={{ backgroundColor: 'rgba(255,255,255,0.05)', padding: '25px', borderRadius: '15px', border: '1px solid #444' }}>
               <h4 style={{ fontSize: '1.2rem', fontWeight: 'bold', marginBottom: '15px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <CreditCard color="#51cf66" /> Informasi Pembayaran & Biaya
+                <CreditCard color="#51cf66" /> {isFreeEvent ? 'Informasi Acara & Biaya' : 'Informasi Pembayaran & Biaya'}
               </h4>
 
               {/* Passport Reward Banner */}
@@ -577,17 +638,24 @@ const EventRegistrationModal = ({ isOpen, onClose, eventData }) => {
                 </div>
               </div>
               
-              {isFGD || isFieldVisit ? (
+              {isFreeEvent ? (
                 <>
-                  <div style={{ backgroundColor: 'rgba(81, 207, 102, 0.1)', border: '1px solid #51cf66', padding: '15px', borderRadius: '10px', marginBottom: '15px' }}>
+                  <div style={{ backgroundColor: 'rgba(81, 207, 102, 0.1)', border: '1px solid #51cf66', padding: '15px', borderRadius: '10px', marginBottom: (isFGD || isFieldVisit) ? '15px' : 0 }}>
                     <p style={{ color: '#51cf66', margin: 0, fontWeight: 'bold' }}>Event Tidak Berbayar (Gratis)</p>
-                    <p style={{ color: '#adb5bd', fontSize: '0.85rem', margin: '5px 0 0' }}>Seluruh pembiayaan kegiatan ini didukung sepenuhnya oleh anggaran kas <strong>PKR Bambu</strong>.</p>
+                    <p style={{ color: '#adb5bd', fontSize: '0.85rem', margin: '5px 0 0' }}>
+                      {(isFGD || isFieldVisit)
+                        ? <>Seluruh pembiayaan kegiatan ini didukung sepenuhnya oleh anggaran kas <strong>PKR Bambu</strong>.</>
+                        : <>Acara ini gratis (Didanai Kas / Sponsor) dan tidak memerlukan pembayaran tiket. Centang pernyataan di atas lalu klik <strong>Selesaikan Pendaftaran</strong>.</>
+                      }
+                    </p>
                   </div>
-                  <div style={{ padding: '15px', backgroundColor: '#111', borderRadius: '10px' }}>
-                    <div style={{ fontSize: '0.8rem', color: '#888', marginBottom: '5px' }}>Rekening Penampung Kas (Untuk Transparansi):</div>
-                    <div style={{ fontSize: '1.1rem', fontWeight: 'bold', letterSpacing: '1px' }}>BRI 1411 0100 0456 562</div>
-                    <div style={{ fontSize: '0.9rem', color: '#adb5bd' }}>a.n Yayasan Sabumi Nusantara Jaya</div>
-                  </div>
+                  {(isFGD || isFieldVisit) && (
+                    <div style={{ padding: '15px', backgroundColor: '#111', borderRadius: '10px' }}>
+                      <div style={{ fontSize: '0.8rem', color: '#888', marginBottom: '5px' }}>Rekening Penampung Kas (Untuk Transparansi):</div>
+                      <div style={{ fontSize: '1.1rem', fontWeight: 'bold', letterSpacing: '1px' }}>BRI 1411 0100 0456 562</div>
+                      <div style={{ fontSize: '0.9rem', color: '#adb5bd' }}>a.n Yayasan Sabumi Nusantara Jaya</div>
+                    </div>
+                  )}
                 </>
               ) : (
                 <>
@@ -656,7 +724,7 @@ const EventRegistrationModal = ({ isOpen, onClose, eventData }) => {
                         <span style={{ fontSize: '1.2rem', fontWeight: 'bold', color: '#fab005' }}>{eventCostBmc} BMC</span>
                       </div>
                       <div style={{ fontSize: '0.85rem', color: '#ccc', marginBottom: '8px' }}>
-                        Saldo BMC Anda: <strong style={{ color: userBmcBalance >= eventCostBmc ? '#51cf66' : '#ff6b6b' }}>{userBmcBalance} BMC</strong>
+                        Saldo BMC Anda: <strong style={{ color: userBmcBalance >= eventCostBmc ? '#51cf66' : '#ff6b6b' }}>{formattedBmcBalance} BMC</strong>
                       </div>
                       {userBmcBalance < eventCostBmc ? (
                         <div style={{ fontSize: '0.8rem', color: '#ff6b6b', marginTop: '6px' }}>
@@ -1296,14 +1364,14 @@ const EventRegistrationModal = ({ isOpen, onClose, eventData }) => {
                   <CheckCircle size={80} color="#51cf66" style={{ margin: '0 auto 20px' }} />
                   <h2 style={{ fontSize: '2rem', fontWeight: 'bold', marginBottom: '15px' }}>Pendaftaran Berhasil!</h2>
                   <p style={{ color: '#adb5bd', fontSize: '1.1rem', marginBottom: '30px', lineHeight: '1.6' }}>
-                    Data pendaftaran Anda telah kami terima. {isFGD ? 'Langkah selanjutnya adalah mengonfirmasi kehadiran Anda kepada panitia.' : 'Langkah selanjutnya adalah melakukan pembayaran dan mengonfirmasinya kepada panitia.'}
+                    Data pendaftaran Anda telah kami terima. {isFreeEvent ? 'Langkah selanjutnya adalah mengonfirmasi kehadiran Anda kepada panitia.' : 'Langkah selanjutnya adalah melakukan pembayaran dan mengonfirmasinya kepada panitia.'}
                   </p>
                   
                   <div style={{ backgroundColor: 'rgba(255,255,255,0.05)', padding: '20px', borderRadius: '15px', marginBottom: '30px' }}>
-                    <p style={{ margin: '0 0 15px 0', color: '#fff' }}>{isFGD ? 'Konfirmasi pendaftaran Anda melalui WhatsApp ke:' : 'Konfirmasi pembayaran beserta bukti transfer melalui WhatsApp ke:'}</p>
+                    <p style={{ margin: '0 0 15px 0', color: '#fff' }}>{isFreeEvent ? 'Konfirmasi pendaftaran Anda melalui WhatsApp ke:' : 'Konfirmasi pembayaran beserta bukti transfer melalui WhatsApp ke:'}</p>
                     <a 
                       href={'https://wa.me/628174139994?text=' + encodeURIComponent(
-  isFGD 
+  isFreeEvent 
     ? `Halo Panitia ${waEventName}, saya ${formData.fullName} ingin mengonfirmasi pendaftaran peserta.` 
     : `Halo Panitia ${waEventName}, saya ${formData.fullName} ingin mengonfirmasi pendaftaran acara.\nJalur: ${isKodibaMember ? 'Member VIP KoDiBa (Diskon 20%)' : 'Reguler'}${useBmcDeduction ? '\nPotongan BMC: -10 BMC (-Rp 150.000 Terpotong dari Akun)' : ''}\nMetode: ${paymentMethod === 'bmc_full' ? 'Lunas via Saldo BMC (' + eventCostBmc + ' BMC)' : 'Transfer Bank'}\nTotal: ${eventCostDisplay}`
 )}
@@ -1335,13 +1403,29 @@ const EventRegistrationModal = ({ isOpen, onClose, eventData }) => {
             {activeModalTab === 'register' && !isSuccess && (
               <div style={styles.footer}>
                 {step > 1 ? (
-                  <button type="button" onClick={handlePrev} style={styles.btnSecondary}>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handlePrev();
+                    }}
+                    style={styles.btnSecondary}
+                  >
                     <ChevronLeft size={18} /> Kembali
                   </button>
                 ) : <div></div>}
                 
                 {step < 4 ? (
-                  <button type="button" onClick={handleNext} style={styles.btnPrimary}>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handleNext();
+                    }}
+                    style={styles.btnPrimary}
+                  >
                     Selanjutnya <ChevronRight size={18} />
                   </button>
                 ) : (

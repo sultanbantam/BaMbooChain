@@ -152,7 +152,7 @@ export const MarketplaceProvider = ({ children }) => {
       console.warn('[MarketplaceContext] Microservice offline or error. Falling back to direct Firestore write:', err);
       try {
         const docRef = await addDoc(collection(db, "marketplace_products"), firestoreData);
-        return { id: docRef.id, ...firestoreData };
+        return { ...firestoreData, id: docRef.id };
       } catch (firestoreErr) {
         console.error('[MarketplaceContext] Direct Firestore fallback write failed:', firestoreErr);
         return null;

@@ -7,6 +7,8 @@ import {
 import CibaraniNavHeader from '../../components/cibarani/CibaraniNavHeader';
 import { useCibaraniStore } from '../../services/cibarani/cibaraniStore';
 import { useAuth } from '../../context/AuthContext';
+import { startEngineDokuCheckout } from '../../services/paymentEngineClient';
+import PaymentHistoryPanel from '../../components/PaymentHistoryPanel';
 
 const CibaraniBookingPage = () => {
   const navigate = useNavigate();
@@ -23,7 +25,7 @@ const CibaraniBookingPage = () => {
     guestEmail: user?.email || '',
     guestPhone: user?.phoneNumber || '',
     specialRequests: '',
-    paymentMethod: 'TRANSFER_MANUAL', // TRANSFER_MANUAL | QRIS_DIRECT | BMC_ESCROW | USDT
+    paymentMethod: 'DOKU_CHECKOUT', // DOKU_CHECKOUT | TRANSFER_MANUAL | BMC_ESCROW | USDT
     agreedToRules: false
   });
 
@@ -43,7 +45,7 @@ const CibaraniBookingPage = () => {
   const pricePerPerson = mainPkg.indicativePrice || 1000000;
   const totalAmount = pricePerPerson * formData.participantsCount;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
 
@@ -55,6 +57,17 @@ const CibaraniBookingPage = () => {
     try {
       setLoading(true);
       const res = createBooking(formData, user);
+      if (formData.paymentMethod === 'DOKU_CHECKOUT') {
+        const { checkout } = await startEngineDokuCheckout({
+          sourceModule: 'cibarani_booking',
+          productId: formData.packageId || 'PKG-WEEKEND-01',
+          sourceRecordId: res.bookingCode || res.id,
+          quantity: Number(formData.participantsCount) || 1,
+          returnPath: '/cibarani/booking'
+        });
+        window.location.assign(checkout.redirectUrl);
+        return;
+      }
       setSuccessBooking(res);
     } catch (err) {
       setErrorMsg(err.message || 'Gagal memproses reservasi.');
@@ -395,6 +408,29 @@ const CibaraniBookingPage = () => {
                   gap: '10px',
                   padding: '14px',
                   borderRadius: '14px',
+                  border: formData.paymentMethod === 'DOKU_CHECKOUT' ? '2px solid #047857' : '1px solid var(--border-color, #cbd5e1)',
+                  background: formData.paymentMethod === 'DOKU_CHECKOUT' ? 'rgba(4, 120, 87, 0.08)' : 'var(--bg-secondary, #f8fafc)',
+                  cursor: 'pointer'
+                }}>
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    value="DOKU_CHECKOUT"
+                    checked={formData.paymentMethod === 'DOKU_CHECKOUT'}
+                    onChange={() => setFormData({ ...formData, paymentMethod: 'DOKU_CHECKOUT' })}
+                  />
+                  <div>
+                    <div style={{ fontWeight: '800', fontSize: '0.86rem' }}>DOKU Checkout</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted, #64748b)' }}>Kartu Kredit/Debit & Virtual Account BCA</div>
+                  </div>
+                </label>
+
+                <label style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  padding: '14px',
+                  borderRadius: '14px',
                   border: formData.paymentMethod === 'TRANSFER_MANUAL' ? '2px solid #047857' : '1px solid var(--border-color, #cbd5e1)',
                   background: formData.paymentMethod === 'TRANSFER_MANUAL' ? 'rgba(4, 120, 87, 0.08)' : 'var(--bg-secondary, #f8fafc)',
                   cursor: 'pointer'
@@ -562,6 +598,7 @@ const CibaraniBookingPage = () => {
             </button>
           </form>
         )}
+        <PaymentHistoryPanel sourceModule="cibarani_booking" title="Riwayat Pembayaran Cibarani Booking" />
       </div>
     </div>
   );

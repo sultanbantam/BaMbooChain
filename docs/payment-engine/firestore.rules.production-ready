@@ -1,0 +1,192 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isServerAdmin() {
+      return isSignedIn() && (
+        request.auth.token.admin == true ||
+        request.auth.token.role == 'admin_yayasan'
+      );
+    }
+
+    // Users collection: preserve profile updates, block direct client mutation of protected balances/roles
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(userId)
+        && (!('bmcBalance' in request.resource.data) || request.resource.data.bmcBalance == 0)
+        && (!('stakedBalance' in request.resource.data) || request.resource.data.stakedBalance == 0)
+        && (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == false);
+      allow update: if isOwner(userId)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'bmcBalance',
+          'stakedBalance',
+          'isAdmin',
+          'role',
+          'bamboonomicRole',
+          'claimedReferrals',
+          'verifiedExternalWallet',
+          'externalWalletVerifiedBySignature',
+          'custodialVerified'
+        ])
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['kycStatus']) ||
+          request.resource.data.kycStatus == 'pending'
+        );
+      allow delete: if false;
+    }
+
+    // Bamboonomic reward & future conversion collections: strictly server-side writes only
+    match /reward_programs/{docId} { allow read: if isSignedIn(); allow write: if false; }
+    match /reward_activity_types/{docId} { allow read: if isSignedIn(); allow write: if false; }
+    match /reward_allocations/{docId} { allow read: if isSignedIn(); allow write: if false; }
+    match /reward_events/{eventId} { allow read: if isSignedIn() && (resource.data.user_id == request.auth.uid || isServerAdmin()); allow write: if false; }
+    match /reward_scores/{scoreId} { allow read: if isSignedIn() && (resource.data.user_id == request.auth.uid || isServerAdmin()); allow write: if false; }
+    match /reward_ledger/{ledgerId} { allow read: if isSignedIn() && (resource.data.user_id == request.auth.uid || isServerAdmin()); allow write: if false; }
+    match /reward_claims/{claimId} { allow read: if isSignedIn() && (resource.data.user_id == request.auth.uid || isServerAdmin()); allow write: if false; }
+    match /reward_payouts/{payoutId} { allow read: if isSignedIn() && (resource.data.user_id == request.auth.uid || isServerAdmin()); allow write: if false; }
+    match /reward_admin_logs/{logId} { allow read: if isServerAdmin(); allow write: if false; }
+    match /ai_usage_logs/{logId} { allow read: if isServerAdmin(); allow write: if false; }
+    match /reward_conversion_policies/{docId} { allow read: if isSignedIn(); allow write: if false; }
+    match /reward_conversion_snapshots/{docId} { allow read: if isSignedIn() && (resource.data.uid == request.auth.uid || isServerAdmin()); allow write: if false; }
+    match /reward_conversion_requests/{docId} { allow read: if isSignedIn() && (resource.data.uid == request.auth.uid || isServerAdmin()); allow write: if false; }
+    match /reward_conversion_payouts/{docId} { allow read: if isSignedIn() && (resource.data.uid == request.auth.uid || isServerAdmin()); allow write: if false; }
+
+    // Existing Bambupedia & Knowledge collections
+    match /knowledge_items/{docId} { allow read: if true; allow create: if isSignedIn(); allow update, delete: if isServerAdmin(); }
+    match /plantings/{docId} { allow read: if isSignedIn(); allow create, update: if isSignedIn() && request.resource.data.userId == request.auth.uid; }
+    match /maintenances/{docId} { allow read: if isSignedIn(); allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid; }
+    match /harvests/{docId} { allow read: if isSignedIn(); allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid; }
+    match /utilizations/{docId} { allow read: if isSignedIn(); allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid; }
+    match /cultivations/{docId} { allow read: if isSignedIn(); allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid; }
+    match /taxonomies/{docId} { allow read: if isSignedIn(); allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid; }
+
+    // Existing BoomBoom collections
+    match /boomboom_drivers/{docId} { allow read: if true; allow create, update: if isSignedIn(); }
+    match /boomboom_operator_profiles/{docId} { allow read: if true; allow create, update: if isSignedIn(); }
+    match /boomboom_trips/{docId} { allow read, create, update: if isSignedIn(); }
+    match /boomboom_ratings/{docId} { allow read, create: if isSignedIn(); }
+    match /boomboom_rewards/{docId} { allow read, create, update: if isSignedIn(); }
+    match /boomboom_payments/{docId} { allow read: if isSignedIn(); allow write: if isServerAdmin(); }
+    match /boomboom_incidents/{docId} { allow read, create, update: if isSignedIn(); }
+    match /boomboom_complaints/{docId} { allow read, create, update: if isSignedIn(); }
+    match /boomboom_audit_logs/{docId} { allow read, create: if isSignedIn(); }
+    match /boomboom_fraud_alerts/{docId} { allow read, create, update: if isSignedIn(); }
+    match /boomboom_financial_ledger/{docId} { allow read, create: if isSignedIn(); }
+
+    // Existing Ecosystem collections (Academy, Marketplace, DAO, Events, Careers, Community, Uganda)
+    match /academy_courses/{docId} { allow read: if true; allow write: if isServerAdmin(); }
+    match /articles/{docId} { allow read: if true; allow create: if isSignedIn(); allow update: if isServerAdmin(); }
+    match /premium_materials/{docId} { allow read: if isSignedIn(); allow write: if isServerAdmin(); }
+    match /speaker_materials/{docId} { allow read: if isSignedIn(); allow write: if isSignedIn(); }
+    match /validations/{docId} { allow read, create: if isSignedIn(); allow update: if isServerAdmin(); }
+    match /airdrop_claims/{docId} { allow read: if isSignedIn(); allow write: if false; }
+    match /projects/{docId} { allow read: if true; allow write: if isServerAdmin(); }
+    match /plantations/{docId} { allow read: if true; allow create: if isSignedIn(); allow update: if isServerAdmin(); }
+    match /bamboo_partners/{docId} { allow read: if true; allow create: if isSignedIn(); allow update: if isServerAdmin(); }
+    match /partner_applications/{docId} { allow read: if isSignedIn(); allow create: if isSignedIn(); allow update: if isServerAdmin(); }
+    match /location_proposals/{docId} { allow read: if isSignedIn(); allow create: if isSignedIn(); allow update: if isServerAdmin(); }
+    match /career_job_posts/{docId} { allow read: if true; allow create: if isSignedIn(); allow update: if isServerAdmin(); }
+    match /career_demand_posts/{docId} { allow read: if true; allow create: if isSignedIn(); allow update: if isServerAdmin(); }
+    match /volunteer_applications/{docId} { allow read: if isSignedIn(); allow create: if isSignedIn(); allow update: if isServerAdmin(); }
+    match /community_events/{docId} { allow read: if true; allow create: if isSignedIn(); allow update: if isServerAdmin(); }
+    match /event_registrations/{docId} { allow read, create: if isSignedIn(); }
+    match /event_attendance/{docId} { allow read, create: if isSignedIn(); }
+    match /event_transactions/{docId} { allow read: if isSignedIn(); allow write: if isServerAdmin(); }
+    match /event_gallery/{docId} { allow read: if true; allow create: if isSignedIn(); }
+    match /marketplace_products/{docId} {
+      allow read: if true;
+      allow create: if isSignedIn() && (
+        isServerAdmin() || (
+          (!('merchantType' in request.resource.data) || request.resource.data.merchantType != 'ysnj') &&
+          (!('isYsnjProduct' in request.resource.data) || request.resource.data.isYsnjProduct != true)
+        )
+      );
+      allow update: if isServerAdmin() || (
+        isSignedIn() &&
+        (!('merchantType' in resource.data) || resource.data.merchantType != 'ysnj') &&
+        (!('isYsnjProduct' in resource.data) || resource.data.isYsnjProduct != true) &&
+        (!('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['merchantType', 'isYsnjProduct', 'ownerUid'])
+      );
+      allow delete: if isServerAdmin() || (
+        isSignedIn() &&
+        (!('merchantType' in resource.data) || resource.data.merchantType != 'ysnj') &&
+        (!('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid)
+      );
+    }
+    match /marketplace_shops/{docId} { allow read: if true; allow create, update: if isSignedIn(); }
+    match /marketplace_orders/{docId} {
+      allow read: if isSignedIn() && (resource.data.buyerUid == request.auth.uid || resource.data.userId == request.auth.uid || isServerAdmin());
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.provider != 'doku'
+        && (!('paymentState' in request.resource.data) || request.resource.data.paymentState == 'not_started')
+        && (!('status' in request.resource.data) || request.resource.data.status == 'pending');
+      allow update: if isServerAdmin();
+      allow delete: if false;
+    }
+    match /payment_intents/{docId} { allow read: if isServerAdmin(); allow write: if false; }
+    match /payment_intent_ids/{docId} { allow read: if isServerAdmin(); allow write: if false; }
+    match /payment_intent_idempotency/{docId} { allow read: if isServerAdmin(); allow write: if false; }
+    match /provider_transactions/{docId} { allow read: if isServerAdmin(); allow write: if false; }
+    match /webhook_events/{docId} { allow read: if isServerAdmin(); allow write: if false; }
+    match /marketplace_audit_events/{docId} { allow read: if isServerAdmin(); allow write: if false; }
+    match /payment_products/{docId} { allow read: if true; allow write: if isServerAdmin(); }
+    match /payment_orders/{docId} {
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isServerAdmin());
+      allow write: if false;
+    }
+    match /payment_refunds/{docId} { allow read: if isServerAdmin(); allow write: if false; }
+    match /payment_audit_logs/{docId} { allow read: if isServerAdmin(); allow write: if false; }
+    match /payment_rate_limits/{docId} { allow read, write: if false; }
+    match /academy_enrollments/{docId} {
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isServerAdmin());
+      allow write: if false;
+    }
+    match /cibarani_payment_fulfillments/{docId} {
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isServerAdmin());
+      allow write: if false;
+    }
+    match /b2b_preorders/{docId} {
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isServerAdmin());
+      allow write: if false;
+    }
+    match /marketplace_chats/{docId} { allow read, create, update: if isSignedIn(); }
+    match /marketplace_bursa/{docId} { allow read: if true; allow write: if isSignedIn(); }
+    match /dao_proposals/{docId} { allow read: if true; allow create, update: if isSignedIn(); }
+    match /dao_funding/{docId} { allow read: if true; allow create: if isSignedIn(); }
+    match /dao_forum/{docId} { allow read: if true; allow create, update: if isSignedIn(); }
+    match /dao_bookings/{docId} { allow read, create: if isSignedIn(); }
+    match /statuses/{docId} { allow read: if true; allow create, update: if isSignedIn(); }
+    match /status_interactions/{docId} { allow read: if true; allow create, update: if isSignedIn(); }
+    match /direct_messages/{docId} { allow read, create, update: if isSignedIn(); }
+    match /page_comments/{docId} { allow read: if true; allow create: if isSignedIn(); }
+    match /page_likes/{docId} { allow read: if true; allow create, delete: if isSignedIn(); }
+    match /page_gifts/{docId} { allow read: if true; allow create: if isSignedIn(); }
+    match /page_followers/{docId} { allow read: if true; allow create, delete: if isSignedIn(); }
+    match /page_stats/{docId} { allow read: if true; allow write: if isSignedIn(); }
+    match /comment_likes/{docId} { allow read: if true; allow create, delete: if isSignedIn(); }
+    match /comment_reactions/{docId} { allow read: if true; allow create, delete: if isSignedIn(); }
+    match /comment_replies/{docId} { allow read: if true; allow create: if isSignedIn(); }
+    match /comment_gifts/{docId} { allow read: if true; allow create: if isSignedIn(); }
+    match /profile_analytics/{docId} { allow read, write: if isSignedIn(); }
+    match /scheduled_meetings/{docId} { allow read, create, update: if isSignedIn(); }
+    match /contacts/{docId} { allow create: if true; allow read: if isServerAdmin(); }
+    match /data_tools/{docId} { allow read: if true; allow write: if isServerAdmin(); }
+    match /settings/{docId} { allow read: if true; allow write: if isServerAdmin(); }
+    match /wanipiro_public_history/{docId} { allow read: if true; allow create: if isSignedIn(); }
+    match /uganda_authorized_stakeholders/{docId} { allow read, write: if isSignedIn(); }
+    match /uganda_project_documents/{docId} { allow read, write: if isSignedIn(); }
+    match /uganda_project_gallery/{docId} { allow read, write: if isSignedIn(); }
+    match /uganda_project_steps/{docId} { allow read, write: if isSignedIn(); }
+    match /uganda_project_tasks/{docId} { allow read, write: if isSignedIn(); }
+  }
+}

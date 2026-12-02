@@ -1,0 +1,190 @@
+{
+  "status": "OWNER_PRICE_APPROVED_DRAFT_NOT_SEEDED_TO_PRODUCTION",
+  "targetProject": "bamboochain-official",
+  "generatedAt": "2026-12-02",
+  "notes": [
+    "Draft configuration approved by Owner for Production preparation only.",
+    "NO writes, NO seeding, and NO deployments have been executed against Firebase Production (bamboochain-official).",
+    "PO-BBB-01 and PO-BAK-02 are approved with minOrder: 1, minOrderUnit: 'm3', checkoutEnabled: true, isActive: true.",
+    "PO-PBL-03 remains inactive (priceIdr: null, minOrder: null, checkoutEnabled: false, isActive: false) and must not be displayed as purchasable."
+  ],
+  "payment_products": [
+    {
+      "productId": "PKG-WEEKEND-01",
+      "name": "Paket Cibarani",
+      "moduleCode": "cibarani_booking",
+      "priceIdr": 1000000,
+      "unit": "person",
+      "currency": "IDR",
+      "isActive": true,
+      "approvalStatus": "APPROVED"
+    },
+    {
+      "productId": "PRD-MADU-ODENG",
+      "name": "Madu Odeng",
+      "moduleCode": "cibarani_products",
+      "priceIdr": 300000,
+      "unit": "bottle",
+      "currency": "IDR",
+      "isActive": true,
+      "approvalStatus": "APPROVED"
+    },
+    {
+      "productId": "PRD-GULA-AREN",
+      "name": "Gula Aren",
+      "moduleCode": "cibarani_products",
+      "priceIdr": 50000,
+      "unit": "kg",
+      "currency": "IDR",
+      "isActive": true,
+      "approvalStatus": "APPROVED"
+    },
+    {
+      "productId": "PRD-PUPUK-GUANO",
+      "name": "Pupuk Guano",
+      "moduleCode": "cibarani_products",
+      "priceIdr": 75000,
+      "unit": "sack",
+      "currency": "IDR",
+      "isActive": true,
+      "approvalStatus": "APPROVED"
+    },
+    {
+      "productId": "PRD-BAMBU-BATANG",
+      "name": "Bambu Batang",
+      "moduleCode": "cibarani_products",
+      "priceIdr": 50000,
+      "unit": "culm",
+      "currency": "IDR",
+      "isActive": true,
+      "approvalStatus": "APPROVED"
+    },
+    {
+      "productId": "PO-BBB-01",
+      "name": "Bamboo Board",
+      "moduleCode": "b2b_preorder",
+      "priceIdr": 10000000,
+      "unit": "m3",
+      "currency": "IDR",
+      "minOrder": 1,
+      "minOrderUnit": "m3",
+      "minOrderConfirmed": true,
+      "checkoutEnabled": true,
+      "isActive": true,
+      "approvalStatus": "APPROVED"
+    },
+    {
+      "productId": "PO-BAK-02",
+      "name": "Bambu Laminasi",
+      "moduleCode": "b2b_preorder",
+      "priceIdr": 20000000,
+      "unit": "m3",
+      "currency": "IDR",
+      "minOrder": 1,
+      "minOrderUnit": "m3",
+      "minOrderConfirmed": true,
+      "checkoutEnabled": true,
+      "isActive": true,
+      "approvalStatus": "APPROVED"
+    },
+    {
+      "productId": "PO-PBL-03",
+      "name": "Produk B2B",
+      "moduleCode": "b2b_preorder",
+      "priceIdr": null,
+      "unit": "pending",
+      "currency": "IDR",
+      "minOrder": null,
+      "minOrderUnit": "pending",
+      "checkoutEnabled": false,
+      "isActive": false,
+      "approvalStatus": "PENDING_PRICE_AND_UNIT_DO_NOT_ACTIVATE"
+    },
+    {
+      "productId": "0UPyJYSQGsHiUAgTbHRp",
+      "name": "BAMBU SALAH BENTUK: Eksperimen desain untuk menemukan bentuk yang belum terpikirkan.",
+      "moduleCode": "academy",
+      "sourceCollection": "academy_courses",
+      "sourceRecordId": "0UPyJYSQGsHiUAgTbHRp",
+      "tutor": "Mukoddas Syuhada",
+      "priceIdr": 500000,
+      "unit": "per person",
+      "currency": "IDR",
+      "fulfillmentCollection": "academy_enrollments",
+      "isActive": true,
+      "approvalStatus": "APPROVED"
+    },
+    {
+      "productId": "1",
+      "name": "Masterclass: Budidaya Bambu Tepat Guna",
+      "moduleCode": "academy",
+      "sourceCollection": "static_academy_courses",
+      "sourceRecordId": "1",
+      "metadata": {
+        "category": "Pertanian",
+        "modules": 12,
+        "duration": "4.5 Jam",
+        "students": 1250
+      },
+      "priceIdr": 1000000,
+      "unit": "per person",
+      "currency": "IDR",
+      "fulfillmentCollection": "academy_enrollments",
+      "isActive": true,
+      "approvalStatus": "APPROVED"
+    },
+    {
+      "productId": "2",
+      "name": "Sertifikasi Konstruksi Bambu Modular (BamBu 5.0)",
+      "moduleCode": "academy",
+      "sourceCollection": "static_academy_courses",
+      "sourceRecordId": "2",
+      "metadata": {
+        "category": "Arsitektur",
+        "modules": 8,
+        "duration": "6 Jam",
+        "students": 840
+      },
+      "priceIdr": 2000000,
+      "unit": "per person",
+      "currency": "IDR",
+      "fulfillmentCollection": "academy_enrollments",
+      "isActive": true,
+      "approvalStatus": "APPROVED"
+    },
+    {
+      "productId": "3",
+      "name": "Blockchain Bamboo: Tokenomics & Ekologi Web3",
+      "moduleCode": "academy",
+      "sourceCollection": "static_academy_courses",
+      "sourceRecordId": "3",
+      "metadata": {
+        "category": "Teknologi",
+        "modules": 15,
+        "duration": "8 Jam",
+        "students": 2100
+      },
+      "priceIdr": 3000000,
+      "unit": "per person",
+      "currency": "IDR",
+      "fulfillmentCollection": "academy_enrollments",
+      "isActive": true,
+      "approvalStatus": "APPROVED"
+    }
+  ],
+  "marketplace_products_updates": [
+    {
+      "productId": "ETkLTAtROgItmo4YBSwI",
+      "name": "BMC140 Bibit Bambu Siap Tanam – Berbagai Jenis",
+      "vendor": "admin_yayasan",
+      "shopId": "admin_yayasan",
+      "merchantType": "ysnj",
+      "isYsnjProduct": true,
+      "priceIdr": 100000,
+      "unit": "bibit",
+      "stock": 50000,
+      "approvalStatus": "APPROVED",
+      "note": "Only eligible YSNJ product in marketplace_products. The remaining 40 merchant/unattributed products must NOT be modified."
+    }
+  ]
+}

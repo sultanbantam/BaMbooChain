@@ -1,0 +1,17 @@
+# BAMBOONOMIC PHASE 2.2 — FULL BALANCE MUTATION INVENTORY
+
+| # | Frontend Function | UI Entry Point | Affected Fields / Collections | Authorization | Validation & Anti-Duplicate | Server Endpoint | Status |
+|---|---|---|---|---|---|---|---|
+| 1 | `spendBmc` | `TokenWalletPage`, `MarketplacePage`, `AcademyPage` | `users.bmcBalance`, `users.transactions`, `reward_ledger` | Firebase ID Token | Available balance >= amount, idempotency key | `POST /api/bamboonomic/balance-spend` | **Migrated** |
+| 2 | `stakeBmc` | `TokenWalletPage`, `JoinValidatorPage` | `users.bmcBalance`, `users.stakedBalance`, `users.isValidator`, `reward_ledger` | Firebase ID Token | Balance >= amount, idempotency key | `POST /api/bamboonomic/balance-stake` | **Migrated** |
+| 3 | `joinKodibaTier` | `KoDiBaPage` | `users.bmcBalance`, `users.stakedBalance`, `users.kodibaTier`, `reward_ledger` | Firebase ID Token | Balance >= amount, idempotency key | `POST /api/bamboonomic/balance-stake` | **Migrated** |
+| 4 | `giftBmc` | `CommunityPage`, `CommentItem`, `SocialInteractions` | Sender & receiver `users.bmcBalance`, `transactions`, `reward_ledger` | Firebase ID Token | No self-gift, recipient exists, balance >= amount, idempotency key | `POST /api/bamboonomic/balance-gift` | **Migrated** |
+| 5 | `supportFunding` (BMC) | `DaoCommunityPage` | `users.bmcBalance`, `transactions`, `dao_funding` | Firebase ID Token | Balance >= amount, idempotency key | `POST /api/bamboonomic/balance-spend` | **Migrated** |
+| 6 | `openNftPack` | `DaoCommunityPage` / Guardians | `users.bmcBalance`, `users.unlockedGuardians`, `transactions` | Firebase ID Token | Balance >= 50 BMC, idempotency key | `POST /api/bamboonomic/balance-spend` | **Migrated** |
+| 7 | `completeDailyMission` | `DaoCommunityPage` / Missions | `users.bmcBalance`, `dao_missions_completed`, `reward_ledger` | Firebase ID Token | 1x per missionId per WIB day, server reward lookup | `POST /api/bamboonomic/balance-mission` | **Migrated** |
+| 8 | `updateKnowledgeStatus` | `KnowledgeAdminPage` | `users.bmcBalance`, `transactions`, `reward_ledger` | Reviewer / Admin | `kb_reward:{itemId}` idempotency key | `POST /api/bamboonomic/balance-knowledge-reward` | **Migrated** |
+| 9 | `claimDailyCheckin` | `TokenWalletPage` | `users.bmcBalance`, `checkinStreak` | Firebase Auth | Existing Cloud Function | `functions/index.js` (`claimDailyCheckin`) | **Already Server-Side** |
+| 10 | `transferBmc` | `TokenWalletPage` | Sender & receiver `users.bmcBalance` | Firebase Auth | Existing Cloud Function | `functions/index.js` (`transferBmcSecure`) | **Already Server-Side** |
+| 11 | `approveValidation` | `ValidatorDashboardPage`, `AdminPortalPage` | `validations`, `users.bmcBalance` | Validator / Admin | Existing Cloud Function (legacy client fallback remains documented) | `functions/index.js` (`approveValidationSecure`) | **Server-Side Primary** |
+| 12 | Referral auto-claim (`AuthContext`) | Login flow | `users.bmcBalance`, `claimedReferrals` | Firebase Auth | Legacy flow preserved; server reconciler `reconcileReferral` added | `POST /api/bamboonomic/reconcile-referral` | **Reconciler Ready (Legacy Preserved)** |
+| 13 | Event attendance/organizer rewards | `EventRegistrationModal.jsx`, `EventOrganizerPage.jsx` | `users.bmcBalance` (`+1.0`, `+0.5`, `+5.0`) | Signed-in user | Legacy client increment remaining (to be routed via `ACT15` in Phase 3) | Pending `ACT15` adapter | **Remaining Legacy Exception** |

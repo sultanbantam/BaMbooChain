@@ -11,7 +11,7 @@ import BackButton from '../../components/BackButton';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { useMarketplace } from '../../context/MarketplaceContext';
-import { storage, db } from '../../firebase/config';
+import { auth, storage, db } from '../../firebase/config';
 import { ref, uploadString, getDownloadURL } from 'firebase/storage';
 import { doc, setDoc, onSnapshot, collection, addDoc } from 'firebase/firestore';
 import { fetchDynamicCommodityPrice } from '../../utils/bursaAiService';
@@ -283,6 +283,30 @@ const MarketplacePage = () => {
   const [cartStatus, setCartStatus] = useState(''); // '', 'shipping', 'payment', 'success'
   const [paymentMethod, setPaymentMethod] = useState('bank'); // Default ke Transfer Bank
   const [shippingMethod, setShippingMethod] = useState('');
+
+  useEffect(() => {
+    const hashQueryIdx = window.location.hash.indexOf('?');
+    if (hashQueryIdx === -1) return;
+    const params = new URLSearchParams(window.location.hash.slice(hashQueryIdx + 1));
+    const dokuOrderId = params.get('dokuOrderId');
+    if (!dokuOrderId || !auth?.currentUser) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const idToken = await auth.currentUser.getIdToken();
+        const res = await fetch(`/api/payment/doku-status?orderId=${encodeURIComponent(dokuOrderId)}`, {
+          headers: { Authorization: `Bearer ${idToken}` }
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!cancelled && res.ok) {
+          showToast(`Status pembayaran DOKU (${dokuOrderId.slice(0, 10)}): ${data.paymentState || data.status}`);
+        }
+      } catch {
+        // Ignore transient status poll error on redirect return
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [user]);
   const [orderTracking, setOrderTracking] = useState(null);
   const [viewMode, setViewMode] = useState('buyer'); 
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
@@ -302,8 +326,10 @@ const MarketplacePage = () => {
   ]);
   const [likes, setLikes] = useState(1240);
   const [isCheckingOut, setIsCheckingOut] = useState(false);
+  const [checkoutError, setCheckoutError] = useState('');
+  const [dokuCheckoutSession, setDokuCheckoutSession] = useState(null);
   const [isUploadingProduct, setIsUploadingProduct] = useState(false);
-  const [toast, setToast] = useState({ show: false, message: '' });
+  const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [currentImgIndex, setCurrentImgIndex] = useState(0);
   const imageContainerRef = useRef(null);
@@ -595,7 +621,17 @@ const MarketplacePage = () => {
       specs: ["Handmade", "Estetik"]
     }
   ]);
-  const products = [...fbProducts, ...mockProducts];
+  const products = (fbProducts || []).map((p) => ({ ...p, isFirestoreProduct: true }));
+
+  // Purge stale numeric/mock cart items left in localStorage from previous sessions
+  useEffect(() => {
+    if (!fbProducts || fbProducts.length === 0) return;
+    const validIds = new Set(fbProducts.map((p) => p.id));
+    setCart((prev) => {
+      const filtered = prev.filter((item) => typeof item.id === 'string' && validIds.has(item.id));
+      return filtered.length === prev.length ? prev : filtered;
+    });
+  }, [fbProducts]);
 
   // Real-Time Global Market Sync via Firestore
   useEffect(() => {
@@ -619,12 +655,16 @@ const MarketplacePage = () => {
     return () => unsub();
   }, []);
 
-  const showToast = (msg) => {
-    setToast({ show: true, message: msg });
-    setTimeout(() => setToast({ show: false, message: '' }), 3000);
+  const showToast = (msg, type = 'success') => {
+    setToast({ show: true, message: msg, type });
+    setTimeout(() => setToast({ show: false, message: '', type: 'success' }), 4000);
   };
 
   const addToCart = (product) => {
+    if (!product || typeof product.id !== 'string' || !fbProducts.some((p) => p.id === product.id)) {
+      showToast('Produk tidak valid atau bukan produk Firestore aktif.', 'error');
+      return;
+    }
     setCart(prev => {
       const existing = prev.find(item => item.id === product.id);
       if (existing) return prev.map(item => item.id === product.id ? { ...item, qty: item.qty + 1 } : item);
@@ -694,14 +734,72 @@ const MarketplacePage = () => {
 
   const confirmOrder = async () => {
     if (!paymentMethod) {
-      showToast("Silakan pilih metode pembayaran terlebih dahulu");
+      showToast("Silakan pilih metode pembayaran terlebih dahulu", 'error');
       return;
     }
     
+    setCheckoutError('');
     setIsCheckingOut(true);
     setCartStatus('processing');
     
     try {
+      if (paymentMethod === 'doku') {
+        const currentUser = auth?.currentUser;
+        if (!currentUser) {
+          throw new Error("Silakan login terlebih dahulu untuk membayar dengan DOKU.");
+        }
+        const validIds = new Set((fbProducts || []).map((p) => p.id));
+        const invalidItem = cart.find((item) => typeof item.id !== 'string' || !validIds.has(item.id));
+        if (invalidItem) {
+          throw new Error(`Produk "${getProductField(invalidItem, 'name') || invalidItem.id}" bukan produk Firestore yang valid. Hapus dari keranjang dan pilih produk dari katalog.`);
+        }
+        const idToken = await currentUser.getIdToken();
+        const orderRes = await fetch('/api/payment/doku-order-create', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`
+          },
+          body: JSON.stringify({
+            items: cart.map(item => ({ productId: String(item.id), quantity: item.qty })),
+            shippingMethod: shippingMethod || 'pickup',
+            shippingAddress: { city: 'Alamat Pengiriman' },
+            clientTotalIdr: finalTotalIdr
+          })
+        });
+        const orderJson = await orderRes.json().catch(() => ({}));
+        if (!orderRes.ok || !orderJson.order?.orderId) {
+          throw new Error(orderJson.error || "Gagal membuat order DOKU di server.");
+        }
+
+        const idempotencyKey = `doku_${orderJson.order.orderId}_${Date.now()}`;
+        const chargeRes = await fetch('/api/payment/doku-charge', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+            'Idempotency-Key': idempotencyKey
+          },
+          body: JSON.stringify({ orderId: orderJson.order.orderId })
+        });
+        const chargeJson = await chargeRes.json().catch(() => ({}));
+        if (!chargeRes.ok || !chargeJson.redirectUrl) {
+          throw new Error(chargeJson.error || "Gagal membuat sesi pembayaran DOKU Checkout.");
+        }
+
+        setDokuCheckoutSession({
+          orderId: orderJson.order.orderId,
+          invoiceNumber: chargeJson.invoiceNumber,
+          totalIdr: orderJson.order.totalIdr,
+          paymentIntentId: chargeJson.paymentIntentId,
+          redirectUrl: chargeJson.redirectUrl,
+          paymentState: chargeJson.paymentState || 'pending'
+        });
+        setCartStatus('doku_redirect');
+        window.location.assign(chargeJson.redirectUrl);
+        return;
+      }
+
       const orderData = {
         items: cart,
         totalIdr: finalTotalIdr,
@@ -752,7 +850,9 @@ const MarketplacePage = () => {
       
     } catch (err) {
       console.error(err);
-      showToast("Checkout gagal: " + err.message);
+      const errMsg = "Checkout gagal: " + err.message;
+      setCheckoutError(errMsg);
+      showToast(errMsg, 'error');
       setCartStatus('payment');
     } finally {
       setIsCheckingOut(false);
@@ -774,7 +874,6 @@ const MarketplacePage = () => {
     setIsUploadingProduct(true);
     
     try {
-      const id = products.length + 1;
       const priceNum = parseInt(newProduct.price) * 2;
       
       const finalCategory = newProduct.category === t('market_cat_other') ? newProduct.customCategory : newProduct.category;
@@ -798,7 +897,6 @@ const MarketplacePage = () => {
 
       const productToAdd = {
         ...newProduct,
-        id,
         name: prefixedName,
         category: finalCategory,
         unit: finalUnit,
@@ -1064,11 +1162,36 @@ const MarketplacePage = () => {
 
       {/* TOAST NOTIFICATION */}
       {toast.show && (
-        <div onClick={() => setShowCartModal(true)} style={{ position: 'fixed', top: '100px', right: '20px', background: 'rgba(12,166,120,0.95)', color: 'white', padding: '15px 25px', borderRadius: '15px', zIndex: 100000, boxShadow: '0 10px 40px rgba(0,0,0,0.2)', display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer' }}>
-          <CheckCircle size={18} />
+        <div
+          onClick={() => toast.type !== 'error' && setShowCartModal(true)}
+          style={{
+            position: 'fixed',
+            top: '100px',
+            right: '20px',
+            background: toast.type === 'error' ? 'rgba(224,49,49,0.95)' : 'rgba(12,166,120,0.95)',
+            color: 'white',
+            padding: '15px 25px',
+            borderRadius: '15px',
+            zIndex: 100000,
+            boxShadow: '0 10px 40px rgba(0,0,0,0.2)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            cursor: toast.type === 'error' ? 'default' : 'pointer',
+            maxWidth: '380px'
+          }}
+        >
+          {toast.type === 'error' ? <X size={18} /> : <CheckCircle size={18} />}
           <div>
-            <div style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>{t('market_toast_cart_added_success')}</div>
-            <div style={{ fontSize: '0.8rem' }}>{toast.message} <span style={{ textDecoration: 'underline' }}>{t('market_toast_cart_added_view')}</span></div>
+            <div style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>
+              {toast.type === 'error' ? 'Checkout Gagal' : t('market_toast_cart_added_success')}
+            </div>
+            <div style={{ fontSize: '0.8rem' }}>
+              {toast.message}{' '}
+              {toast.type !== 'error' && (
+                <span style={{ textDecoration: 'underline' }}>{t('market_toast_cart_added_view')}</span>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -1300,10 +1423,17 @@ const MarketplacePage = () => {
               <>
                 <h2 style={{ marginBottom: '24px' }}>{t('market_checkout_payment')}</h2>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '30px' }}>
+                  <div className="glass" onClick={() => setPaymentMethod('doku')} style={{ padding: '20px', borderRadius: '20px', border: paymentMethod === 'doku' ? '2px solid var(--primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px' }}>
+                     <CreditCard size={24} color="#e03131" />
+                     <div style={{ flex: 1 }}>
+                        <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>DOKU Checkout</div>
+                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Kartu Kredit/Debit & Virtual Account BCA (Khusus Produk YSNJ)</div>
+                     </div>
+                  </div>
                   <div className="glass" onClick={() => setPaymentMethod('bank')} style={{ padding: '20px', borderRadius: '20px', border: paymentMethod === 'bank' ? '2px solid var(--primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px' }}>
                      <Landmark size={24} color="#00529C" />
                      <div style={{ flex: 1 }}>
-                        <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>Transfer Bank</div>
+                        <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>Transfer Bank (Midtrans)</div>
                         <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Pembayaran instan VA / QRIS</div>
                      </div>
                   </div>
@@ -1341,17 +1471,54 @@ const MarketplacePage = () => {
                       <span style={{ fontWeight: 'bold' }}>{formatBmc(finalTotalIdr)}</span>
                    </div>
                 </div>
+                {checkoutError && (
+                  <div style={{ background: 'rgba(224,49,49,0.12)', border: '1px solid #e03131', color: '#ff8787', padding: '12px 14px', borderRadius: '12px', marginBottom: '16px', fontSize: '0.85rem' }}>
+                    {checkoutError}
+                  </div>
+                )}
                 <div style={{ display: 'flex', gap: '10px' }}>
-                   <button onClick={() => setCartStatus('shipping')} style={{ flex: 1, padding: '14px', borderRadius: '12px', border: '1px solid #ddd', background: 'none' }}>{t('market_checkout_btn_back')}</button>
-                   <button onClick={confirmOrder} className="btn btn-primary" style={{ flex: 2, padding: '14px' }}>{t('market_checkout_btn_pay')}</button>
+                   <button onClick={() => setCartStatus('shipping')} disabled={isCheckingOut} style={{ flex: 1, padding: '14px', borderRadius: '12px', border: '1px solid #ddd', background: 'none' }}>{t('market_checkout_btn_back')}</button>
+                   <button onClick={confirmOrder} disabled={isCheckingOut} className="btn btn-primary" style={{ flex: 2, padding: '14px', opacity: isCheckingOut ? 0.6 : 1 }}>
+                     {isCheckingOut ? 'Memproses...' : t('market_checkout_btn_pay')}
+                   </button>
                 </div>
               </>
+            ) : cartStatus === 'doku_redirect' && dokuCheckoutSession ? (
+              <div style={{ textAlign: 'center', padding: '20px 0' }}>
+                <CreditCard size={56} color="#e03131" style={{ marginBottom: '16px' }} />
+                <h2 style={{ marginBottom: '10px' }}>Menunggu Pembayaran DOKU</h2>
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginBottom: '18px' }}>
+                  Order dibuat dengan status <strong>PENDING</strong>. Anda akan diarahkan ke halaman resmi DOKU Checkout untuk membayar via Kartu atau Virtual Account BCA.
+                </p>
+                <div style={{ background: 'var(--bg-secondary)', padding: '14px', borderRadius: '12px', marginBottom: '18px', border: '1px solid var(--border-color)', textAlign: 'left', fontSize: '0.85rem' }}>
+                  <div><strong>Order ID:</strong> {dokuCheckoutSession.orderId}</div>
+                  <div><strong>Invoice:</strong> {dokuCheckoutSession.invoiceNumber}</div>
+                  <div><strong>Total:</strong> {formatIdr(dokuCheckoutSession.totalIdr)}</div>
+                  <div><strong>Status:</strong> PENDING (Menunggu verifikasi webhook DOKU)</div>
+                </div>
+                <a
+                  href={dokuCheckoutSession.redirectUrl}
+                  className="btn btn-primary"
+                  style={{ display: 'inline-block', width: '100%', padding: '14px', textDecoration: 'none', textAlign: 'center', marginBottom: '10px', boxSizing: 'border-box' }}
+                >
+                  Lanjutkan ke Halaman Pembayaran DOKU
+                </a>
+                <button onClick={() => { setShowCartModal(false); setCartStatus(''); }} style={{ width: '100%', padding: '12px', borderRadius: '12px', border: '1px solid #ddd', background: 'none', cursor: 'pointer' }}>
+                  Tutup
+                </button>
+              </div>
             ) : cartStatus === 'processing' ? (
               <div style={{ textAlign: 'center', padding: '40px 0' }}>
                  <div className="spinner" style={{ margin: '0 auto 20px', width: '50px', height: '50px', border: '4px solid #f3f3f3', borderTop: '4px solid var(--primary)', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
                  <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
-                 <h3 style={{ marginBottom: '10px' }}>Mengamankan Dana...</h3>
-                 <p style={{ color: '#888', fontSize: '0.9rem' }}>Mentransfer dana ke Smart Contract Escrow BaMbooChain</p>
+                 <h3 style={{ marginBottom: '10px' }}>
+                   {paymentMethod === 'doku' ? 'Menyiapkan DOKU Checkout...' : 'Mengamankan Dana...'}
+                 </h3>
+                 <p style={{ color: '#888', fontSize: '0.9rem' }}>
+                   {paymentMethod === 'doku'
+                     ? 'Memvalidasi order & membuat tautan pembayaran DOKU Checkout'
+                     : 'Mentransfer dana ke Smart Contract Escrow BaMbooChain'}
+                 </p>
               </div>
             ) : cartStatus === 'shipping' ? (
               <>

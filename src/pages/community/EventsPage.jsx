@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { FaCalendarAlt, FaMapMarkerAlt, FaClock, FaUsers, FaDownload } from 'react-icons/fa';
 import { getAssetUrl } from '../../utils/assets';
@@ -8,12 +8,35 @@ import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import EventRegistrationModal from '../../components/community/EventRegistrationModal';
 import SocialInteractions from '../../components/SocialInteractions';
+import { startEngineDokuCheckout } from '../../services/paymentEngineClient';
+import PaymentHistoryPanel from '../../components/PaymentHistoryPanel';
 
 const EventsPage = () => {
   const { t } = useLanguage();
   const { user } = useAuth();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState(null);
+  const [payingEventId, setPayingEventId] = useState(null);
+  const [eventPayError, setEventPayError] = useState('');
+
+  const handlePayEventDoku = async (ev) => {
+    setEventPayError('');
+    try {
+      setPayingEventId(ev.id);
+      const { checkout } = await startEngineDokuCheckout({
+        sourceModule: 'events',
+        productId: ev.id,
+        sourceRecordId: ev.id,
+        quantity: 1,
+        returnPath: '/events'
+      });
+      window.location.assign(checkout.redirectUrl);
+    } catch (err) {
+      setEventPayError(err.message || 'Gagal memulai pembayaran tiket DOKU.');
+    } finally {
+      setPayingEventId(null);
+    }
+  };
 
   const isAdmin = user?.role === 'admin' || user?.role === 'superadmin' || user?.username === 'albantani' || user?.name === 'albantani' || user?.email === 'sultanbantam@gmail.com';
 
@@ -602,6 +625,30 @@ const EventsPage = () => {
                   {t('event_join_btn')}
                 </button>
 
+                {event.isPaid && Number(String(event.ticketPrice || '').replace(/[^0-9]/g, '')) > 0 && (
+                  <button
+                    type="button"
+                    disabled={payingEventId === event.id}
+                    onClick={() => handlePayEventDoku(event)}
+                    style={{
+                      width: '100%',
+                      padding: '10px 14px',
+                      marginBottom: '10px',
+                      backgroundColor: '#0ca678',
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '10px',
+                      fontWeight: 'bold',
+                      fontSize: '0.85rem',
+                      cursor: payingEventId === event.id ? 'not-allowed' : 'pointer'
+                    }}
+                  >
+                    {payingEventId === event.id
+                      ? 'Menyiapkan DOKU Checkout...'
+                      : `Bayar Tiket via DOKU (Rp ${Number(String(event.ticketPrice).replace(/[^0-9]/g, '')).toLocaleString('id-ID')})`}
+                  </button>
+                )}
+
                 {canManageEvent(event) && (
                   <div style={{ display: 'flex', gap: '6px', marginBottom: '10px' }}>
                     <button
@@ -657,6 +704,12 @@ const EventsPage = () => {
             </motion.div>
           ))}
         </div>
+        {eventPayError && (
+          <div style={{ marginTop: '14px', padding: '12px', borderRadius: '10px', background: '#fff5f5', color: '#c92a2a', fontSize: '0.85rem' }}>
+            {eventPayError}
+          </div>
+        )}
+        <PaymentHistoryPanel sourceModule="events" title="Riwayat Pembayaran Tiket Event" />
       </div>
 
       <EventRegistrationModal 

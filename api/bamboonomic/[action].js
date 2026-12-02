@@ -2,6 +2,7 @@ import admin from 'firebase-admin';
 import { getFirebaseAdmin } from '../_utils/firebaseAdmin.js';
 import { FirestoreBamboonomicStore, createBamboonomicEngine } from './_engine.js';
 import { hasBamboonomicRole } from '../../src/services/bamboonomic/bamboonomicCore.js';
+import { applyRestrictedCorsHeaders, executeServerOpenAiChat } from '../_utils/aiProxy.js';
 
 const resolveAuthenticatedActor = async (req, db) => {
   const authHeader = req.headers.authorization || req.headers.Authorization;
@@ -24,10 +25,10 @@ const resolveAuthenticatedActor = async (req, db) => {
 };
 
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  const corsResult = applyRestrictedCorsHeaders(req, res);
+  if (!corsResult.allowed) {
+    return res.status(403).json({ success: false, error: 'Origin not allowed by CORS policy.', code: 'CORS_ORIGIN_DENIED' });
+  }
 
   if (req.method === 'OPTIONS') return res.status(200).end();
 
@@ -94,6 +95,18 @@ export default async function handler(req, res) {
   const rawAction = String(req.query.action || '').replace(/^\/+|\/+$/g, '');
 
   try {
+    if (req.method === 'POST' && rawAction === 'ai-chat') {
+      const { feature, messages, options } = req.body || {};
+      const result = await executeServerOpenAiChat({
+        actor,
+        feature,
+        messages,
+        options,
+        usageLogger: (entry) => db.collection('ai_usage_logs').add(entry)
+      });
+      return res.status(200).json({ success: true, ...result });
+    }
+
     if (req.method === 'GET' && rawAction === 'summary') {
       const summary = await engine.getUserBalanceSummary(actor.uid);
       return res.status(200).json({ success: true, summary });
@@ -322,6 +335,9 @@ export default async function handler(req, res) {
     return res.status(404).json({ error: `Unknown bamboonomic action: ${rawAction}` });
   } catch (err) {
     const code = err.statusCode || 500;
+    if (err.retryAfterSec) {
+      res.setHeader('Retry-After', String(err.retryAfterSec));
+    }
     return res.status(code).json({ success: false, error: err.message, code: err.code || 'INTERNAL_ERROR' });
   }
 }
