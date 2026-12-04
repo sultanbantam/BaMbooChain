@@ -183,7 +183,7 @@ test('Duitku Sandbox E2E: checkout, callback validation, amount tampering, idemp
           })
         };
       }
-      if (url === 'https://api-sandbox.duitku.com/webapi/api/merchant/transactionStatus') {
+      if (url === 'https://sandbox.duitku.com/webapi/api/merchant/transactionStatus') {
         return {
           ok: true,
           status: 200,

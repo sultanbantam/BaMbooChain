@@ -5,6 +5,11 @@ const DUITKU_ENDPOINTS = Object.freeze({
   production: 'https://api-prod.duitku.com'
 });
 
+const DUITKU_WEBAPI_ENDPOINTS = Object.freeze({
+  sandbox: 'https://sandbox.duitku.com',
+  production: 'https://passport.duitku.com'
+});
+
 const safeTimingEqual = (a, b) => {
   const bufA = Buffer.from(String(a || ''), 'utf8');
   const bufB = Buffer.from(String(b || ''), 'utf8');
@@ -196,7 +201,7 @@ export function createDuitkuClient({ env = process.env, fetchImpl = fetch, clock
       apiKey: cfg.apiKey
     });
 
-    const res = await fetchImpl(`${cfg.baseUrl}/webapi/api/merchant/transactionStatus`, {
+    const res = await fetchImpl(`${DUITKU_WEBAPI_ENDPOINTS[cfg.environment]}/webapi/api/merchant/transactionStatus`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
