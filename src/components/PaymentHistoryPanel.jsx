@@ -104,15 +104,21 @@ export default function PaymentHistoryPanel({
   }, [sourceModule, currentUid, excludeOrderIds?.length]);
 
   const dokuProvider = channelInfo?.providers?.doku;
+  const duitkuProvider = channelInfo?.providers?.duitku;
   const paypalProvider = channelInfo?.providers?.paypal;
 
   const channelNotice = channelInfo ? (
-    <div style={{ padding: '12px 14px', borderRadius: '12px', marginBottom: auth?.currentUser ? '14px' : '0', background: (channelInfo.checkoutAvailable || paypalProvider?.available) ? '#f0fdf4' : '#fff9db', border: `1px solid ${(channelInfo.checkoutAvailable || paypalProvider?.available) ? '#bbf7d0' : '#ffe066'}`, fontSize: '0.82rem', color: '#1e293b' }}>
+    <div style={{ padding: '12px 14px', borderRadius: '12px', marginBottom: auth?.currentUser ? '14px' : '0', background: (channelInfo.checkoutAvailable || duitkuProvider?.available || paypalProvider?.available) ? '#f0fdf4' : '#fff9db', border: `1px solid ${(channelInfo.checkoutAvailable || duitkuProvider?.available || paypalProvider?.available) ? '#bbf7d0' : '#ffe066'}`, fontSize: '0.82rem', color: '#1e293b' }}>
       <div style={{ fontWeight: 700, marginBottom: '4px' }}>Metode Pembayaran Tersedia:</div>
       {dokuProvider?.available ? (
         <div>• <strong>DOKU — Indonesia Payment ({dokuProvider.environment === 'sandbox' ? 'Sandbox' : 'Production'}):</strong> {dokuProvider.activeChannels.map((c) => c.label).join(', ')}</div>
       ) : (
         <div style={{ color: '#64748b' }}>• <strong>DOKU — Indonesia Payment:</strong> Sedang dalam proses aktivasi</div>
+      )}
+      {duitkuProvider?.available ? (
+        <div>• <strong>Duitku — Indonesia Payment ({duitkuProvider.environment === 'production' ? 'Production' : 'Sandbox'}, IDR):</strong> Virtual Account, QRIS & E-Wallet</div>
+      ) : (
+        <div style={{ color: '#64748b' }}>• <strong>Duitku — Indonesia Payment:</strong> Sedang dalam proses aktivasi</div>
       )}
       {paypalProvider?.available ? (
         <div>• <strong>PayPal — International Payment ({paypalProvider.environment === 'live' ? 'Live' : 'Sandbox'}, USD):</strong> Tersedia dengan kurs pasar USD/IDR</div>
@@ -177,6 +183,11 @@ export default function PaymentHistoryPanel({
                       PayPal Order: {o.paypalOrderId || '-'} • Capture: {o.paypalCaptureId || '-'}
                       {o.captureTimestamp ? ` • Captured: ${new Date(o.captureTimestamp).toLocaleString('id-ID')}` : ''}
                       {o.refundStatus ? ` • Refund: ${o.refundStatus}` : ''}
+                    </div>
+                  )}
+                  {o.provider === 'duitku' && o.duitkuReference && (
+                    <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px' }}>
+                      Duitku Ref: {o.duitkuReference}{o.duitkuPaymentCode ? ` • Channel: ${o.duitkuPaymentCode}` : ''}
                     </div>
                   )}
                 </div>

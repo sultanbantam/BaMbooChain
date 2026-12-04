@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { applyModuleFulfillmentInTx, getFulfillmentRefsAndSnaps } from './_fulfillment-adapters.js';
+import { syncDuitkuOrderStatus } from './_duitku-orchestration.js';
 
 export const PAYMENT_STATES = Object.freeze({
   CREATED: 'CREATED',
@@ -588,6 +589,7 @@ export async function getEngineOrderStatus({
   orderId,
   dokuClient = null,
   paypalClient = null,
+  duitkuClient = null,
   clock = () => new Date()
 }) {
   if (!actor || !actor.uid) {
@@ -648,7 +650,18 @@ export async function getEngineOrderStatus({
       // Preserve authoritative Firestore state if PayPal upstream inquiry is unavailable
     }
   } else if (
+    order.provider === 'duitku' &&
+    order.paymentStatus === PAYMENT_STATES.PENDING &&
+    duitkuClient?.configured
+  ) {
+    try {
+      order = await syncDuitkuOrderStatus({ db, order, duitkuClient, clock });
+    } catch {
+      // Preserve authoritative Firestore state if Duitku upstream inquiry is unavailable
+    }
+  } else if (
     order.provider !== 'paypal' &&
+    order.provider !== 'duitku' &&
     order.paymentStatus === PAYMENT_STATES.PENDING &&
     order.orderNumber &&
     dokuClient?.configured &&
@@ -769,6 +782,8 @@ export async function listUserPaymentOrders({ db, actor, limit = 30 }) {
       orderId: x.orderId || d.id,
       orderNumber: x.orderNumber || null,
       provider: x.provider || 'doku',
+      duitkuReference: x.duitkuReference || null,
+      duitkuPaymentCode: x.duitkuPaymentCode || null,
       paypalOrderId: x.paypalOrderId || null,
       paypalCaptureId: x.paypalCaptureId || null,
       fxSnapshot: x.fxSnapshot || null,

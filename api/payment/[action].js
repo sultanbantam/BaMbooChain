@@ -9,7 +9,18 @@ import {
   createMidtransSandboxChargeHandler,
   calculateTrustedOrderTotal
 } from './_midtrans-orchestration.js';
-import { createDokuClient } from './_doku-client.js';
+import { createDokuClient, getDokuChannelAvailability } from './_doku-client.js';
+import { createDuitkuClient, resolveDuitkuConfig } from './_duitku-client.js';
+import { initiateDuitkuEngineCheckout, processDuitkuNotification } from './_duitku-orchestration.js';
+import { createPayPalClient, resolvePayPalConfig } from './_paypal-client.js';
+import { createPayPalFxQuote, getLatestUsdIdrRate } from './_fx-service.js';
+import {
+  capturePayPalEngineOrder,
+  initiatePayPalEngineCheckout,
+  processPayPalWebhook,
+  refundPayPalEngineOrder,
+  saveFxQuoteForOrder
+} from './_paypal-orchestration.js';
 import {
   createDokuOrder,
   createDokuCharge,
@@ -176,6 +187,13 @@ export default async function handler(req, res) {
           return res.status(415).json({ error: 'UNSUPPORTED_MEDIA_TYPE' });
         }
         req.body = parseJsonBodyFromBuffer(rawBodyBuffer, { requireNonEmpty: true });
+      } else if (rawAction === 'duitku-notification') {
+        const contentType = String(req.headers?.['content-type'] || req.headers?.['Content-Type'] || '').toLowerCase();
+        if (contentType.includes('application/x-www-form-urlencoded')) {
+          req.body = Object.fromEntries(new URLSearchParams(rawBodyBuffer.toString('utf8')));
+        } else if (req.body === undefined) {
+          req.body = parseJsonBodyFromBuffer(rawBodyBuffer, { requireNonEmpty: true });
+        }
       } else if (req.body === undefined) {
         req.body = parseJsonBodyFromBuffer(rawBodyBuffer, { requireNonEmpty: false });
       }
@@ -197,8 +215,57 @@ export default async function handler(req, res) {
     const orchestrationHandler = createMidtransSandboxChargeHandler();
     return orchestrationHandler(req, res);
   }
+  if (rawAction === 'engine-channels') {
+    const cors = applyRestrictedCorsHeaders(req, res);
+    if (!cors.allowed) {
+      return res.status(403).json({ success: false, error: 'Origin not allowed by CORS policy.', code: 'CORS_ORIGIN_DENIED' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    if (req.method === 'OPTIONS') return res.status(200).end();
+    if (req.method !== 'GET') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
+    const availability = getDokuChannelAvailability(createDokuClient());
+    const paypalCfg = resolvePayPalConfig();
+    const duitkuCfg = resolveDuitkuConfig();
+    return res.status(200).json({
+      success: true,
+      ...availability,
+      providers: {
+        doku: {
+          label: 'DOKU — Indonesia Payment',
+          available: availability.checkoutAvailable,
+          environment: availability.environment,
+          activeChannels: availability.activeChannels,
+          unavailableChannels: availability.unavailableChannels
+        },
+        duitku: {
+          label: 'Duitku — Indonesia Payment',
+          available: duitkuCfg.configured,
+          environment: duitkuCfg.environment,
+          errorCode: duitkuCfg.errorCode || null,
+          message: duitkuCfg.configured
+            ? `Duitku aktif (${duitkuCfg.environment === 'production' ? 'Production' : 'Sandbox'}, IDR)`
+            : 'Duitku belum diaktifkan pada lingkungan ini.'
+        },
+        midtrans: {
+          label: 'Midtrans — Indonesia Payment',
+          available: Boolean(process.env.MIDTRANS_SERVER_KEY) || process.env.VERCEL_ENV !== 'production',
+          environment: process.env.MIDTRANS_IS_PRODUCTION === 'true' ? 'production' : 'sandbox'
+        },
+        paypal: {
+          label: 'PayPal — International Payment',
+          available: paypalCfg.configured,
+          environment: paypalCfg.environment,
+          currency: paypalCfg.currency || 'USD',
+          errorCode: paypalCfg.errorCode || null,
+          message: paypalCfg.configured
+            ? `PayPal aktif (${paypalCfg.environment === 'live' ? 'Live' : 'Sandbox'}, USD)`
+            : 'PayPal belum diaktifkan pada lingkungan ini.'
+        }
+      }
+    });
+  }
 
-  if (['doku-order-create', 'doku-charge', 'doku-status', 'engine-order-create', 'engine-checkout', 'engine-status', 'engine-orders'].includes(rawAction)) {
+  if (['doku-order-create', 'doku-charge', 'doku-status', 'engine-order-create', 'engine-checkout', 'engine-duitku-checkout', 'engine-fx-quote', 'engine-paypal-checkout', 'engine-paypal-capture', 'engine-paypal-refund', 'engine-status', 'engine-orders'].includes(rawAction)) {
     const cors = applyRestrictedCorsHeaders(req, res);
     if (!cors.allowed) {
       return res.status(403).json({ success: false, error: 'Origin not allowed by CORS policy.', code: 'CORS_ORIGIN_DENIED' });
@@ -223,7 +290,7 @@ export default async function handler(req, res) {
     }
 
     try {
-      if (['doku-order-create', 'doku-charge', 'engine-order-create', 'engine-checkout'].includes(rawAction)) {
+      if (['doku-order-create', 'doku-charge', 'engine-order-create', 'engine-checkout', 'engine-duitku-checkout', 'engine-fx-quote', 'engine-paypal-checkout', 'engine-paypal-capture'].includes(rawAction)) {
         const rateRes = await enforceDistributedPaymentRateLimit({
           db,
           action: rawAction,
@@ -287,10 +354,89 @@ export default async function handler(req, res) {
         });
         return res.status(200).json({ success: true, ...result });
       }
+      if (rawAction === 'engine-duitku-checkout') {
+        if (req.method !== 'POST') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
+        const duitkuClient = createDuitkuClient();
+        const idempotencyKey = req.headers?.['idempotency-key'] ?? req.headers?.['Idempotency-Key'];
+        const origin = req.headers?.origin || 'https://www.bamboochain.id';
+        const result = await initiateDuitkuEngineCheckout({
+          db,
+          actor,
+          orderId: req.body?.orderId,
+          idempotencyKey,
+          duitkuClient,
+          origin,
+          returnPath: req.body?.returnPath,
+          paymentMethod: req.body?.paymentMethod || ''
+        });
+        return res.status(200).json({ success: true, ...result });
+      }
+      if (rawAction === 'engine-fx-quote') {
+        if (req.method !== 'POST') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
+        const orderId = String(req.body?.orderId || '').trim();
+        if (orderId) {
+          const orderSnap = await db.collection('payment_orders').doc(orderId).get();
+          const order = orderSnap.exists ? orderSnap.data() : null;
+          if (!order) return res.status(404).json({ success: false, error: 'Payment order not found.', code: 'ORDER_NOT_FOUND' });
+          if (order.userId !== actor.uid && actor.isAdmin !== true) {
+            return res.status(403).json({ success: false, error: 'Forbidden access to payment order.', code: 'FORBIDDEN_ORDER_ACCESS' });
+          }
+          const quote = await createPayPalFxQuote({ idrAmount: order.totalIdr, forceRefresh: true });
+          const saved = await saveFxQuoteForOrder({ db, actor, orderId, quote });
+          return res.status(200).json({ success: true, quote: saved });
+        }
+        // Preview FX rate for display without creating an order
+        const rateInfo = await getLatestUsdIdrRate({ forceRefresh: false });
+        return res.status(200).json({ success: true, rateInfo });
+      }
+      if (rawAction === 'engine-paypal-checkout') {
+        if (req.method !== 'POST') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
+        const paypalClient = createPayPalClient();
+        const idempotencyKey = req.headers?.['idempotency-key'] ?? req.headers?.['Idempotency-Key'];
+        const origin = req.headers?.origin || 'https://www.bamboochain.id';
+        const result = await initiatePayPalEngineCheckout({
+          db,
+          actor,
+          orderId: req.body?.orderId,
+          quoteId: req.body?.quoteId,
+          idempotencyKey,
+          paypalClient,
+          origin,
+          returnPath: req.body?.returnPath
+        });
+        return res.status(200).json({ success: true, ...result });
+      }
+      if (rawAction === 'engine-paypal-capture') {
+        if (req.method !== 'POST') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
+        const paypalClient = createPayPalClient();
+        const result = await capturePayPalEngineOrder({
+          db,
+          actor,
+          orderId: req.body?.orderId,
+          paypalOrderId: req.body?.paypalOrderId || null,
+          paypalClient
+        });
+        return res.status(200).json({ success: true, ...result });
+      }
+      if (rawAction === 'engine-paypal-refund') {
+        if (req.method !== 'POST') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
+        const paypalClient = createPayPalClient();
+        const result = await refundPayPalEngineOrder({
+          db,
+          actor,
+          orderId: req.body?.orderId,
+          usdAmountString: req.body?.usdAmountString || null,
+          reason: req.body?.reason || 'Customer refund requested',
+          paypalClient
+        });
+        return res.status(200).json({ success: true, ...result });
+      }
       if (rawAction === 'engine-status') {
         if (req.method !== 'GET') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
         const dokuClient = createDokuClient();
-        const result = await getEngineOrderStatus({ db, actor, orderId: req.query?.orderId, dokuClient });
+        const paypalClient = createPayPalClient();
+        const duitkuClient = createDuitkuClient();
+        const result = await getEngineOrderStatus({ db, actor, orderId: req.query?.orderId, dokuClient, paypalClient, duitkuClient });
         return res.status(200).json({ success: true, ...result });
       }
       if (rawAction === 'engine-orders') {
@@ -333,6 +479,66 @@ export default async function handler(req, res) {
     } catch (err) {
       const status = err.statusCode || 503;
       return res.status(status).json({ error: err.code || 'NOTIFICATION_PROCESSING_UNAVAILABLE' });
+    }
+  }
+
+  if (rawAction === 'paypal-webhook') {
+    res.setHeader('Cache-Control', 'no-store');
+    if (req.method !== 'POST') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
+
+    const app = getFirebaseAdmin();
+    if (!app || app.error) {
+      return res.status(503).json({ error: 'PAYMENT_NOTIFICATION_UNAVAILABLE' });
+    }
+    const db = admin.firestore();
+    const paypalClient = createPayPalClient();
+
+    try {
+      const rawBody = rawBodyBuffer ?? (await readRequestBodyBuffer(req));
+      const body = req.body && typeof req.body === 'object' ? req.body : parseJsonBodyFromBuffer(rawBody, { requireNonEmpty: true });
+      const result = await processPayPalWebhook({
+        db,
+        headers: req.headers || {},
+        body,
+        paypalClient
+      });
+      return res.status(200).json({ received: true, ...result });
+    } catch (err) {
+      const status = err.statusCode || 503;
+      return res.status(status).json({ error: err.code || 'PAYPAL_WEBHOOK_UNAVAILABLE' });
+    }
+  }
+
+  if (rawAction === 'duitku-notification') {
+    res.setHeader('Cache-Control', 'no-store');
+    if (req.method !== 'POST') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
+
+    const app = getFirebaseAdmin();
+    if (!app || app.error) {
+      return res.status(503).json({ error: 'PAYMENT_NOTIFICATION_UNAVAILABLE' });
+    }
+    const db = admin.firestore();
+    const duitkuClient = createDuitkuClient();
+
+    try {
+      const rawBody = rawBodyBuffer ?? (await readRequestBodyBuffer(req));
+      let body = req.body;
+      if (!body || typeof body !== 'object') {
+        const contentType = String(req.headers?.['content-type'] || req.headers?.['Content-Type'] || '').toLowerCase();
+        body = contentType.includes('application/x-www-form-urlencoded')
+          ? Object.fromEntries(new URLSearchParams(rawBody.toString('utf8')))
+          : parseJsonBodyFromBuffer(rawBody, { requireNonEmpty: true });
+      }
+      await processDuitkuNotification({
+        db,
+        body,
+        duitkuClient
+      });
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      return res.status(200).end('OK');
+    } catch (err) {
+      const status = err.statusCode || 503;
+      return res.status(status).json({ error: err.code || 'DUITKU_NOTIFICATION_UNAVAILABLE' });
     }
   }
 

@@ -168,3 +168,24 @@ export async function fetchUserPaymentOrders(limit = 30) {
   }
   return data.orders || [];
 }
+
+export async function startEngineDuitkuCheckout({ orderId, returnPath = '/', paymentMethod = '' }) {
+  const authHeaders = await getAuthHeader();
+  const idempotencyKey = `dk_${orderId}_${Date.now()}`;
+  const res = await fetch('/api/payment/engine-duitku-checkout', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': idempotencyKey,
+      ...authHeaders
+    },
+    body: JSON.stringify({ orderId, returnPath, ...(paymentMethod ? { paymentMethod } : {}) })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success || !data.redirectUrl) {
+    const err = new Error(data.error || 'Gagal membuat sesi pembayaran Duitku.');
+    err.code = data.code || 'DUITKU_CHECKOUT_FAILED';
+    throw err;
+  }
+  return data;
+}

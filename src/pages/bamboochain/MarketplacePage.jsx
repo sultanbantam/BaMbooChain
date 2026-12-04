@@ -10,7 +10,7 @@ import AdSpace from '../../components/AdSpace';
 import BackButton from '../../components/BackButton';
 import PayPalCheckoutModal from '../../components/PayPalCheckoutModal';
 import PaymentHistoryPanel from '../../components/PaymentHistoryPanel';
-import { createEngineOrder, captureEnginePayPalOrder } from '../../services/paymentEngineClient';
+import { createEngineOrder, captureEnginePayPalOrder, startEngineDuitkuCheckout, fetchEngineOrderStatus } from '../../services/paymentEngineClient';
 import { fetchAvailablePaymentChannels } from '../../services/paymentEngineClient';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
@@ -297,6 +297,25 @@ const MarketplacePage = () => {
     const provider = params.get('provider');
     const paypalStatus = params.get('paypalStatus');
     const paypalToken = params.get('token');
+
+    if (paymentOrderId && provider === 'duitku' && auth?.currentUser) {
+      let cancelled = false;
+      (async () => {
+        try {
+          const st = await fetchEngineOrderStatus(paymentOrderId);
+          if (!cancelled) {
+            setViewMode('history');
+            showToast(`Status pembayaran Duitku (${paymentOrderId.slice(0, 12)}): ${st.paymentStatus || 'PENDING'}`);
+          }
+        } catch (err) {
+          if (!cancelled) {
+            setViewMode('history');
+            showToast(`Verifikasi Duitku: ${err.message}`, 'error');
+          }
+        }
+      })();
+      return () => { cancelled = true; };
+    }
 
     if (paymentOrderId && provider === 'paypal' && auth?.currentUser) {
       let cancelled = false;
@@ -861,6 +880,30 @@ const MarketplacePage = () => {
         });
         setCartStatus('doku_redirect');
         window.location.assign(chargeJson.redirectUrl);
+        return;
+      }
+
+      if (paymentMethod === 'duitku') {
+        const currentUser = auth?.currentUser;
+        if (!currentUser) {
+          throw new Error("Silakan login terlebih dahulu untuk membayar dengan Duitku.");
+        }
+        const validIds = new Set((fbProducts || []).map((p) => p.id));
+        const invalidItem = cart.find((item) => typeof item.id !== 'string' || !validIds.has(item.id));
+        if (invalidItem) {
+          throw new Error(`Produk "${getProductField(invalidItem, 'name') || invalidItem.id}" bukan produk Firestore yang valid. Hapus dari keranjang dan pilih produk dari katalog.`);
+        }
+        const engineOrder = await createEngineOrder({
+          sourceModule: 'marketplace',
+          productId: String(cart[0].id),
+          quantity: cart[0].qty,
+          items: cart.map((item) => ({ productId: String(item.id), quantity: item.qty }))
+        });
+        const dkRes = await startEngineDuitkuCheckout({
+          orderId: engineOrder.orderId,
+          returnPath: '/#/bamboochain/marketplace'
+        });
+        window.location.assign(dkRes.redirectUrl);
         return;
       }
 
@@ -1532,6 +1575,23 @@ const MarketplacePage = () => {
                         <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Pembayaran instan VA / QRIS</div>
                      </div>
                   </div>
+                  {providerStatus?.providers?.duitku?.available ? (
+                    <div className="glass" onClick={() => setPaymentMethod('duitku')} style={{ padding: '20px', borderRadius: '20px', border: paymentMethod === 'duitku' ? '2px solid #0b7285' : '1px solid var(--border-color)', cursor: 'pointer', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px' }}>
+                       <CreditCard size={24} color="#0b7285" />
+                       <div style={{ flex: 1 }}>
+                          <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>Duitku — Indonesia Payment</div>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Virtual Account, QRIS & E-Wallet ({providerStatus.providers.duitku.environment === 'production' ? 'Production' : 'Sandbox'})</div>
+                       </div>
+                    </div>
+                  ) : (
+                    <div className="glass" style={{ padding: '20px', borderRadius: '20px', border: '1px solid var(--border-color)', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px', opacity: 0.65 }}>
+                       <CreditCard size={24} color="#64748b" />
+                       <div style={{ flex: 1 }}>
+                          <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>Duitku — Indonesia Payment</div>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Sedang dalam proses aktivasi</div>
+                       </div>
+                    </div>
+                  )}
                   {providerStatus?.providers?.paypal?.available ? (
                     <div className="glass" onClick={() => setPaymentMethod('paypal')} style={{ padding: '20px', borderRadius: '20px', border: paymentMethod === 'paypal' ? '2px solid #0070ba' : '1px solid var(--border-color)', cursor: 'pointer', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px' }}>
                        <Globe size={24} color="#0070ba" />
