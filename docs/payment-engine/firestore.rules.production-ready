@@ -124,7 +124,11 @@ service cloud.firestore {
     }
     match /marketplace_shops/{docId} { allow read: if true; allow create, update: if isSignedIn(); }
     match /marketplace_orders/{docId} {
-      allow read: if isSignedIn() && (resource.data.buyerUid == request.auth.uid || resource.data.userId == request.auth.uid || isServerAdmin());
+      allow read: if isSignedIn() && (
+        ('buyerUid' in resource.data && resource.data.buyerUid == request.auth.uid) ||
+        ('userId' in resource.data && resource.data.userId == request.auth.uid) ||
+        isServerAdmin()
+      );
       allow create: if isSignedIn()
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.provider != 'doku'
@@ -147,6 +151,10 @@ service cloud.firestore {
     match /payment_refunds/{docId} { allow read: if isServerAdmin(); allow write: if false; }
     match /payment_audit_logs/{docId} { allow read: if isServerAdmin(); allow write: if false; }
     match /payment_rate_limits/{docId} { allow read, write: if false; }
+    match /fx_quotes/{docId} {
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isServerAdmin());
+      allow write: if false;
+    }
     match /academy_enrollments/{docId} {
       allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isServerAdmin());
       allow write: if false;

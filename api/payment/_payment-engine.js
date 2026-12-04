@@ -14,6 +14,7 @@ export const PAYMENT_STATES = Object.freeze({
 });
 
 export const ALLOWED_ENGINE_MODULES = new Set([
+  'marketplace',
   'events',
   'cibarani_booking',
   'cibarani_products',
@@ -116,8 +117,83 @@ export async function createEngineOrder({
   const orderRef = db.collection('payment_orders').doc(orderId);
   const fallbackEventRef = sourceModule === 'events' ? db.collection('community_events').doc(sourceRecordId || productId) : null;
   const fallbackCourseRef = sourceModule === 'academy' ? db.collection('academy_courses').doc(sourceRecordId || productId) : null;
+  const fallbackMarketplaceRef = sourceModule === 'marketplace' ? db.collection('marketplace_products').doc(sourceRecordId || productId) : null;
+
+  const marketplaceItems =
+    sourceModule === 'marketplace' && Array.isArray(body.items) && body.items.length > 0
+      ? body.items
+          .map((item) => ({
+            productId: String(item?.productId || '').trim(),
+            quantity: Number(item?.quantity ?? 1)
+          }))
+          .filter((item) => item.productId && Number.isSafeInteger(item.quantity) && item.quantity >= 1 && item.quantity <= 1000)
+      : null;
 
   return db.runTransaction(async (tx) => {
+    if (marketplaceItems && marketplaceItems.length > 0) {
+      let multiSubtotalIdr = 0;
+      let multiQty = 0;
+      const names = [];
+      for (const item of marketplaceItems) {
+        const mRef = db.collection('marketplace_products').doc(item.productId);
+        const pRef = db.collection('payment_products').doc(item.productId);
+        const [mSnap, pSnap] = await Promise.all([tx.get(mRef), tx.get(pRef)]);
+        const itemData = pSnap.exists ? pSnap.data() : mSnap.exists ? mSnap.data() : null;
+        if (!itemData || itemData.isActive === false || itemData.checkoutEnabled === false) {
+          throw Object.assign(new Error(`Payment product not found or inactive: ${item.productId}`), {
+            statusCode: 404,
+            code: 'PAYMENT_PRODUCT_NOT_FOUND'
+          });
+        }
+        const unitPrice = Number(itemData.priceIdr);
+        if (!Number.isSafeInteger(unitPrice) || unitPrice < 1) {
+          throw Object.assign(new Error('Invalid server product price.'), {
+            statusCode: 422,
+            code: 'INVALID_PRODUCT_PRICE'
+          });
+        }
+        multiSubtotalIdr += unitPrice * item.quantity;
+        multiQty += item.quantity;
+        names.push(`${itemData.name || item.productId} (${item.quantity}x)`);
+      }
+
+      const order = {
+        orderId,
+        orderNumber: null,
+        userId: actor.uid,
+        sourceModule,
+        sourceRecordId: sourceRecordId || marketplaceItems[0].productId,
+        productId: marketplaceItems[0].productId,
+        productName: names.join(', ').slice(0, 200),
+        unitPriceIdr: marketplaceItems.length === 1 ? Math.round(multiSubtotalIdr / multiQty) : multiSubtotalIdr,
+        quantity: multiQty,
+        subtotalIdr: multiSubtotalIdr,
+        discountIdr: 0,
+        taxIdr: 0,
+        totalIdr: multiSubtotalIdr,
+        currency: 'IDR',
+        paymentStatus: PAYMENT_STATES.CREATED,
+        fulfillmentStatus: 'pending',
+        expiresAt,
+        paidAt: null,
+        recordVersion: 1,
+        createdAt: now,
+        updatedAt: now
+      };
+      const audit = buildAuditEntry({
+        actorId: actor.uid,
+        action: 'payment_order.created',
+        entityType: 'payment_orders',
+        entityId: orderId,
+        beforeData: null,
+        afterData: { totalIdr: multiSubtotalIdr, sourceModule, productId: order.productId, quantity: multiQty, paymentStatus: PAYMENT_STATES.CREATED },
+        now
+      });
+      tx.set(orderRef, order);
+      tx.set(db.collection('payment_audit_logs').doc(audit.auditId), audit);
+      return order;
+    }
+
     const prodSnap = await tx.get(prodRef);
     let prod = prodSnap.exists ? prodSnap.data() : null;
 
@@ -154,6 +230,25 @@ export async function createEngineOrder({
             priceIdr: coursePrice,
             currency: 'IDR',
             isActive: true
+          };
+        }
+      }
+    }
+
+    if (!prod && fallbackMarketplaceRef) {
+      const marketProdSnap = await tx.get(fallbackMarketplaceRef);
+      if (marketProdSnap.exists) {
+        const m = marketProdSnap.data();
+        const marketPrice = Number(m.priceIdr);
+        if (Number.isSafeInteger(marketPrice) && marketPrice > 0) {
+          prod = {
+            productId,
+            moduleCode: 'marketplace',
+            sourceRecordId: marketProdSnap.id,
+            name: m.name || 'Produk Marketplace BaMbooChain',
+            priceIdr: marketPrice,
+            currency: 'IDR',
+            isActive: m.isActive !== false
           };
         }
       }
@@ -260,6 +355,12 @@ export async function initiateEngineCheckout({
       code: dokuClient?.errorCode || 'DOKU_NOT_CONFIGURED'
     });
   }
+  if (!Array.isArray(dokuClient.enabledChannels) || dokuClient.enabledChannels.length === 0) {
+    throw Object.assign(new Error('Metode pembayaran DOKU belum tersedia: kanal pembayaran sedang dalam proses aktivasi.'), {
+      statusCode: 503,
+      code: 'DOKU_NO_CHANNELS_ENABLED'
+    });
+  }
   if (typeof orderId !== 'string' || !orderId.trim()) {
     throw Object.assign(new Error('orderId is required.'), { statusCode: 422, code: 'INVALID_REQUEST' });
   }
@@ -339,6 +440,12 @@ export async function initiateEngineCheckout({
       if (existingIntent.state === 'pending' && existingIntent.redirectUrl) {
         return { reuse: true, order, intent: existingIntent };
       }
+      if (existingIntent.state === 'creating') {
+        throw Object.assign(new Error('Checkout is already in progress for this order. Please retry status check.'), {
+          statusCode: 409,
+          code: 'CHECKOUT_IN_PROGRESS'
+        });
+      }
     }
 
     const intentId = `doku_${randomUUID().replaceAll('-', '').slice(0, 20)}`;
@@ -392,24 +499,35 @@ export async function initiateEngineCheckout({
   const sep = cleanPath.includes('?') ? '&' : '?';
   const callbackUrl = `${safeOrigin}${cleanPath}${sep}paymentOrderId=${encodeURIComponent(orderId)}&dokuStatus=return`;
 
-  const providerRes = await dokuClient.createCheckoutPayment({
-    invoiceNumber: intent.providerOrderId,
-    amountIdr: order.totalIdr,
-    customer: {
-      uid: actor.uid,
-      name: actor.displayName || actor.name || 'Pelanggan BaMbooChain',
-      email: actor.email || 'customer@bamboochain.id'
-    },
-    items: [{
-      productId: order.productId,
-      name: order.productName,
-      quantity: order.quantity,
-      unitPriceIdr: order.unitPriceIdr
-    }],
-    shippingCostIdr: 0,
-    callbackUrl,
-    paymentDueMinutes: 60
-  });
+  let providerRes;
+  try {
+    providerRes = await dokuClient.createCheckoutPayment({
+      invoiceNumber: intent.providerOrderId,
+      amountIdr: order.totalIdr,
+      customer: {
+        uid: actor.uid,
+        name: actor.displayName || actor.name || 'Pelanggan BaMbooChain',
+        email: actor.email || 'customer@bamboochain.id'
+      },
+      items: [{
+        productId: order.productId,
+        name: order.productName,
+        quantity: order.quantity,
+        unitPriceIdr: order.unitPriceIdr
+      }],
+      shippingCostIdr: 0,
+      callbackUrl,
+      paymentDueMinutes: 60
+    });
+  } catch (err) {
+    await intentRef.set({
+      ...intent,
+      state: 'failed',
+      errorCode: err.code || 'DOKU_CHECKOUT_FAILED',
+      updatedAt: clock().toISOString()
+    });
+    throw err;
+  }
 
   const updatedAt = clock().toISOString();
   await db.runTransaction(async (tx) => {
@@ -469,6 +587,7 @@ export async function getEngineOrderStatus({
   actor,
   orderId,
   dokuClient = null,
+  paypalClient = null,
   clock = () => new Date()
 }) {
   if (!actor || !actor.uid) {
@@ -490,6 +609,46 @@ export async function getEngineOrderStatus({
 
   let inquiryStatus = null;
   if (
+    order.provider === 'paypal' &&
+    order.paymentStatus === PAYMENT_STATES.PENDING &&
+    order.paypalOrderId &&
+    paypalClient?.configured
+  ) {
+    try {
+      const ppOrder = await paypalClient.getOrder(order.paypalOrderId);
+      const capture = ppOrder?.purchase_units?.[0]?.payments?.captures?.[0];
+      inquiryStatus = String(capture?.status || ppOrder?.status || '').toUpperCase() || null;
+      if (capture?.status === 'COMPLETED' && capture?.amount?.currency_code === 'USD' && (!order.fxSnapshot?.usdAmountString || capture.amount.value === order.fxSnapshot.usdAmountString)) {
+        const now = clock().toISOString();
+        await db.runTransaction(async (tx) => {
+          const curSnap = await tx.get(orderRef);
+          const curOrder = curSnap.exists ? curSnap.data() : null;
+          if (!curOrder || curOrder.paymentStatus === PAYMENT_STATES.PAID) return;
+          const preloaded = await getFulfillmentRefsAndSnaps(tx, db, curOrder);
+          let nextFulfillment = curOrder.fulfillmentStatus;
+          if (curOrder.fulfillmentStatus !== 'fulfilled') {
+            applyModuleFulfillmentInTx(tx, { order: curOrder, preloaded, now });
+            nextFulfillment = 'fulfilled';
+          }
+          tx.set(orderRef, {
+            ...curOrder,
+            paypalCaptureId: capture.id || curOrder.paypalCaptureId || null,
+            captureTimestamp: capture.create_time || now,
+            paymentStatus: PAYMENT_STATES.PAID,
+            fulfillmentStatus: nextFulfillment,
+            paidAt: curOrder.paidAt || now,
+            recordVersion: (curOrder.recordVersion || 1) + 1,
+            updatedAt: now
+          });
+        });
+        const refreshedSnap = await orderRef.get();
+        if (refreshedSnap.exists) order = refreshedSnap.data();
+      }
+    } catch {
+      // Preserve authoritative Firestore state if PayPal upstream inquiry is unavailable
+    }
+  } else if (
+    order.provider !== 'paypal' &&
     order.paymentStatus === PAYMENT_STATES.PENDING &&
     order.orderNumber &&
     dokuClient?.configured &&
@@ -575,6 +734,12 @@ export async function getEngineOrderStatus({
   return {
     orderId: order.orderId,
     orderNumber: order.orderNumber,
+    provider: order.provider || 'doku',
+    paypalOrderId: order.paypalOrderId || null,
+    paypalCaptureId: order.paypalCaptureId || null,
+    fxSnapshot: order.fxSnapshot || null,
+    captureTimestamp: order.captureTimestamp || null,
+    refundStatus: order.refundStatus || null,
     sourceModule: order.sourceModule,
     sourceRecordId: order.sourceRecordId,
     amountIdr: order.totalIdr,
@@ -603,6 +768,12 @@ export async function listUserPaymentOrders({ db, actor, limit = 30 }) {
     return {
       orderId: x.orderId || d.id,
       orderNumber: x.orderNumber || null,
+      provider: x.provider || 'doku',
+      paypalOrderId: x.paypalOrderId || null,
+      paypalCaptureId: x.paypalCaptureId || null,
+      fxSnapshot: x.fxSnapshot || null,
+      captureTimestamp: x.captureTimestamp || null,
+      refundStatus: x.refundStatus || null,
       sourceModule: x.sourceModule || 'payment_engine',
       sourceRecordId: x.sourceRecordId || null,
       productName: x.productName || x.productId || 'Layanan BaMbooChain',
@@ -620,6 +791,7 @@ export async function listUserPaymentOrders({ db, actor, limit = 30 }) {
     return {
       orderId: x.orderId || d.id,
       orderNumber: x.invoiceNumber || null,
+      provider: x.provider || (x.midtransOrderId ? 'midtrans' : 'doku'),
       sourceModule: 'marketplace',
       sourceRecordId: x.items?.[0]?.productId || null,
       productName: x.items?.map((i) => i.name).join(', ') || 'Pesanan Marketplace',
