@@ -1,6 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { applyModuleFulfillmentInTx, getFulfillmentRefsAndSnaps } from './_fulfillment-adapters.js';
 import { syncDuitkuOrderStatus } from './_duitku-orchestration.js';
+import {
+  buildShippingItemsFromProducts,
+  fetchBiteshipRates,
+  resolveBiteshipConfig,
+  validateIndonesianPostalCode
+} from '../shipping/_biteship.js';
 
 export const PAYMENT_STATES = Object.freeze({
   CREATED: 'CREATED',
@@ -87,6 +93,8 @@ export async function createEngineOrder({
   db,
   actor,
   body = {},
+  biteshipRatesFn = fetchBiteshipRates,
+  biteshipConfig = resolveBiteshipConfig(),
   clock = () => new Date(),
   idGenerator = () => `pay_${randomUUID().replaceAll('-', '').slice(0, 20)}`
 }) {
@@ -130,6 +138,70 @@ export async function createEngineOrder({
           .filter((item) => item.productId && Number.isSafeInteger(item.quantity) && item.quantity >= 1 && item.quantity <= 1000)
       : null;
 
+  const shippingMethod = sourceModule === 'marketplace'
+    ? String(body.shippingMethod || 'pickup').trim() || 'pickup'
+    : 'pickup';
+  const rawAddr = body.shippingAddress && typeof body.shippingAddress === 'object' ? body.shippingAddress : {};
+  const shippingAddress = sourceModule === 'marketplace'
+    ? {
+        recipientName: String(rawAddr.recipientName || actor.displayName || actor.username || '').trim().slice(0, 100),
+        phone: String(rawAddr.phone || '').trim().slice(0, 32),
+        email: String(rawAddr.email || actor.email || '').trim().slice(0, 120),
+        address: String(rawAddr.address || '').trim().slice(0, 255),
+        city: String(rawAddr.city || '').trim().slice(0, 100),
+        postalCode: String(rawAddr.postalCode || '').trim().slice(0, 10)
+      }
+    : null;
+
+  let verifiedShippingCostIdr = 0;
+  let verifiedShippingItems = [];
+  if (sourceModule === 'marketplace' && shippingMethod !== 'pickup') {
+    const destPostal = validateIndonesianPostalCode(shippingAddress?.postalCode);
+    if (!destPostal || !shippingAddress?.recipientName || !shippingAddress?.address) {
+      throw Object.assign(new Error('Alamat penerima dan kode pos 5 digit wajib diisi untuk pengiriman kurir.'), {
+        statusCode: 422,
+        code: 'INVALID_SHIPPING_ADDRESS'
+      });
+    }
+    if (!biteshipConfig?.configured) {
+      throw Object.assign(new Error('Layanan pengiriman kurir Biteship belum aktif pada server.'), {
+        statusCode: 503,
+        code: biteshipConfig?.errorCode || 'BITESHIP_NOT_CONFIGURED'
+      });
+    }
+
+    const itemsToQuote = marketplaceItems && marketplaceItems.length > 0
+      ? marketplaceItems
+      : [{ productId, quantity }];
+    const productMap = new Map();
+    let originPostal = biteshipConfig.originPostalCode;
+    for (const item of itemsToQuote) {
+      const mSnap = await db.collection('marketplace_products').doc(item.productId).get();
+      if (mSnap.exists) {
+        const d = mSnap.data();
+        productMap.set(item.productId, d);
+        if (d.originPostalCode && validateIndonesianPostalCode(d.originPostalCode)) {
+          originPostal = String(d.originPostalCode).trim();
+        }
+      }
+    }
+    verifiedShippingItems = buildShippingItemsFromProducts({ items: itemsToQuote, productMap });
+    const ratesRes = await biteshipRatesFn({
+      apiKey: biteshipConfig.apiKey,
+      originPostalCode: originPostal,
+      destinationPostalCode: destPostal,
+      items: verifiedShippingItems
+    });
+    const matchedRate = (ratesRes?.pricing || []).find((r) => r.id === shippingMethod);
+    if (!matchedRate) {
+      throw Object.assign(new Error(`Layanan pengiriman tidak tersedia atau tidak valid: ${shippingMethod}`), {
+        statusCode: 422,
+        code: 'INVALID_COURIER_METHOD'
+      });
+    }
+    verifiedShippingCostIdr = Math.round(Number(matchedRate.price || 0));
+  }
+
   return db.runTransaction(async (tx) => {
     if (marketplaceItems && marketplaceItems.length > 0) {
       let multiSubtotalIdr = 0;
@@ -146,6 +218,15 @@ export async function createEngineOrder({
             code: 'PAYMENT_PRODUCT_NOT_FOUND'
           });
         }
+        if (itemData.stock !== undefined && itemData.stock !== null) {
+          const avail = Number(itemData.stock);
+          if (!Number.isSafeInteger(avail) || avail < item.quantity) {
+            throw Object.assign(new Error(`Stok produk tidak mencukupi: ${itemData.name || item.productId}`), {
+              statusCode: 409,
+              code: 'INSUFFICIENT_STOCK'
+            });
+          }
+        }
         const unitPrice = Number(itemData.priceIdr);
         if (!Number.isSafeInteger(unitPrice) || unitPrice < 1) {
           throw Object.assign(new Error('Invalid server product price.'), {
@@ -158,6 +239,7 @@ export async function createEngineOrder({
         names.push(`${itemData.name || item.productId} (${item.quantity}x)`);
       }
 
+      const multiTotalIdr = multiSubtotalIdr + verifiedShippingCostIdr;
       const order = {
         orderId,
         orderNumber: null,
@@ -165,13 +247,21 @@ export async function createEngineOrder({
         sourceModule,
         sourceRecordId: sourceRecordId || marketplaceItems[0].productId,
         productId: marketplaceItems[0].productId,
+        items: marketplaceItems,
         productName: names.join(', ').slice(0, 200),
         unitPriceIdr: marketplaceItems.length === 1 ? Math.round(multiSubtotalIdr / multiQty) : multiSubtotalIdr,
         quantity: multiQty,
         subtotalIdr: multiSubtotalIdr,
+        shippingCostIdr: verifiedShippingCostIdr,
+        shippingMethod,
+        shippingAddress,
+        shippingItems: verifiedShippingItems,
+        shippingStatus: shippingMethod === 'pickup' ? 'pickup_ready' : 'pending_payment',
+        waybillId: null,
+        trackingUrl: null,
         discountIdr: 0,
         taxIdr: 0,
-        totalIdr: multiSubtotalIdr,
+        totalIdr: multiTotalIdr,
         currency: 'IDR',
         paymentStatus: PAYMENT_STATES.CREATED,
         fulfillmentStatus: 'pending',
@@ -187,7 +277,7 @@ export async function createEngineOrder({
         entityType: 'payment_orders',
         entityId: orderId,
         beforeData: null,
-        afterData: { totalIdr: multiSubtotalIdr, sourceModule, productId: order.productId, quantity: multiQty, paymentStatus: PAYMENT_STATES.CREATED },
+        afterData: { totalIdr: multiTotalIdr, subtotalIdr: multiSubtotalIdr, shippingCostIdr: verifiedShippingCostIdr, shippingMethod, sourceModule, productId: order.productId, quantity: multiQty, paymentStatus: PAYMENT_STATES.CREATED },
         now
       });
       tx.set(orderRef, order);
@@ -296,7 +386,7 @@ export async function createEngineOrder({
     const subtotalIdr = unitPriceIdr * quantity;
     const discountIdr = 0;
     const taxIdr = 0;
-    const totalIdr = subtotalIdr - discountIdr + taxIdr;
+    const totalIdr = subtotalIdr + verifiedShippingCostIdr - discountIdr + taxIdr;
 
     const order = {
       orderId,
@@ -309,6 +399,11 @@ export async function createEngineOrder({
       unitPriceIdr,
       quantity,
       subtotalIdr,
+      shippingCostIdr: verifiedShippingCostIdr,
+      shippingMethod,
+      ...(shippingAddress ? { shippingAddress } : {}),
+      ...(verifiedShippingItems.length > 0 ? { shippingItems: verifiedShippingItems } : {}),
+      ...(sourceModule === 'marketplace' ? { shippingStatus: shippingMethod === 'pickup' ? 'pickup_ready' : 'pending_payment', waybillId: null, trackingUrl: null } : {}),
       discountIdr,
       taxIdr,
       totalIdr,
@@ -793,6 +888,12 @@ export async function listUserPaymentOrders({ db, actor, limit = 30 }) {
       sourceRecordId: x.sourceRecordId || null,
       productName: x.productName || x.productId || 'Layanan BaMbooChain',
       amountIdr: x.totalIdr,
+      subtotalIdr: x.subtotalIdr ?? x.totalIdr,
+      shippingCostIdr: x.shippingCostIdr ?? 0,
+      shippingMethod: x.shippingMethod || 'pickup',
+      shippingStatus: x.shippingStatus || null,
+      waybillId: x.waybillId || null,
+      trackingUrl: x.trackingUrl || null,
       currency: x.currency || 'IDR',
       paymentStatus: x.paymentStatus || 'CREATED',
       fulfillmentStatus: x.fulfillmentStatus || 'pending',
@@ -811,6 +912,12 @@ export async function listUserPaymentOrders({ db, actor, limit = 30 }) {
       sourceRecordId: x.items?.[0]?.productId || null,
       productName: x.items?.map((i) => i.name).join(', ') || 'Pesanan Marketplace',
       amountIdr: x.totalIdr,
+      subtotalIdr: x.subtotalIdr ?? x.totalIdr,
+      shippingCostIdr: x.shippingCostIdr ?? 0,
+      shippingMethod: x.shippingMethod || 'pickup',
+      shippingStatus: x.shippingStatus || null,
+      waybillId: x.waybillId || null,
+      trackingUrl: x.trackingUrl || null,
       currency: x.currency || 'IDR',
       paymentStatus: String(x.paymentState || x.status || 'pending').toUpperCase(),
       fulfillmentStatus: x.paymentState === 'paid' ? 'fulfilled' : 'pending',

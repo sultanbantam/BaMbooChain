@@ -190,6 +190,16 @@ export default function PaymentHistoryPanel({
                       Duitku Ref: {o.duitkuReference}{o.duitkuPaymentCode ? ` • Channel: ${o.duitkuPaymentCode}` : ''}
                     </div>
                   )}
+                  {(o.shippingMethod && o.shippingMethod !== 'pickup') || o.waybillId ? (
+                    <div style={{ fontSize: '0.72rem', color: '#475569', marginTop: '2px' }}>
+                      Pengiriman: {o.shippingMethod || '-'} (Ongkir: Rp {Number(o.shippingCostIdr || 0).toLocaleString('id-ID')})
+                      {o.shippingStatus ? ` • Status: ${o.shippingStatus}` : ''}
+                      {o.waybillId ? ` • Resi: ${o.waybillId}` : ''}
+                      {o.trackingUrl && (
+                        <> • <a href={o.trackingUrl} target="_blank" rel="noreferrer" style={{ color: '#0b7285', fontWeight: 600 }}>Lacak</a></>
+                      )}
+                    </div>
+                  ) : null}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   {canPayWithPayPal && (

@@ -14,7 +14,9 @@ export async function createEngineOrder({
   productId,
   sourceRecordId = null,
   quantity = 1,
-  items = null
+  items = null,
+  shippingMethod = 'pickup',
+  shippingAddress = null
 }) {
   const authHeaders = await getAuthHeader();
   const orderRes = await fetch('/api/payment/engine-order-create', {
@@ -25,7 +27,9 @@ export async function createEngineOrder({
       productId,
       sourceRecordId: sourceRecordId || productId,
       quantity,
-      ...(Array.isArray(items) && items.length > 0 ? { items } : {})
+      ...(Array.isArray(items) && items.length > 0 ? { items } : {}),
+      ...(shippingMethod ? { shippingMethod } : {}),
+      ...(shippingAddress ? { shippingAddress } : {})
     })
   });
   const orderJson = await orderRes.json().catch(() => ({}));
@@ -186,6 +190,37 @@ export async function startEngineDuitkuCheckout({ orderId, returnPath = '/', pay
     const err = new Error(data.error || 'Gagal membuat sesi pembayaran Duitku.');
     err.code = data.code || 'DUITKU_CHECKOUT_FAILED';
     throw err;
+  }
+  return data;
+}
+
+export async function startEngineMidtransCheckout({ orderId }) {
+  const authHeaders = await getAuthHeader();
+  const res = await fetch('/api/payment/engine-midtrans-checkout', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeaders
+    },
+    body: JSON.stringify({ orderId })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success || !data.redirectUrl) {
+    const err = new Error(data.error || 'Gagal membuat sesi pembayaran Midtrans.');
+    err.code = data.code || 'MIDTRANS_CHECKOUT_FAILED';
+    throw err;
+  }
+  return data;
+}
+
+export async function fetchEngineShipmentTracking({ orderId }) {
+  const authHeaders = await getAuthHeader();
+  const res = await fetch(`/api/payment/engine-shipment-track?orderId=${encodeURIComponent(orderId)}`, {
+    headers: authHeaders
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || 'Gagal mengambil status pengiriman.');
   }
   return data;
 }

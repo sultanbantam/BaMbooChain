@@ -311,3 +311,63 @@ test('Router supports form-urlencoded duitku-notification & UI integrates Duitku
   const histSrc = fs.readFileSync('src/components/PaymentHistoryPanel.jsx', 'utf8');
   assert.match(histSrc, /Duitku Ref:/);
 });
+
+test('Biteship shipping fails closed when BITESHIP_API_KEY is missing and createEngineOrder validates server shipping + stock', async () => {
+  const { resolveBiteshipConfig, fetchBiteshipRates, validateIndonesianPostalCode } = await import('../api/shipping/_biteship.js');
+  const unconfigured = resolveBiteshipConfig({});
+  assert.equal(unconfigured.configured, false);
+  assert.equal(unconfigured.errorCode, 'BITESHIP_NOT_CONFIGURED');
+
+  await assert.rejects(
+    () => fetchBiteshipRates({ apiKey: null, destinationPostalCode: '12110', items: [] }),
+    (e) => e.statusCode === 503 && e.code === 'BITESHIP_NOT_CONFIGURED'
+  );
+  assert.equal(validateIndonesianPostalCode('12110'), '12110');
+  assert.equal(validateIndonesianPostalCode('abc'), null);
+
+  const db = createMemoryFirestore({
+    marketplace_products: {
+      ysnj_prod_1: { name: 'Bambu Petung', priceIdr: 100000, stock: 5, weightGrams: 1500, isActive: true }
+    }
+  });
+  const actor = { uid: 'buyer_ship_1', email: 'buyer@bamboochain.id', isAdmin: false };
+
+  // Rejects insufficient stock
+  await assert.rejects(
+    () => createEngineOrder({
+      db,
+      actor,
+      body: { sourceModule: 'marketplace', productId: 'ysnj_prod_1', quantity: 10, items: [{ productId: 'ysnj_prod_1', quantity: 10 }] }
+    }),
+    (e) => e.statusCode === 409 && e.code === 'INSUFFICIENT_STOCK'
+  );
+
+  // Computes subtotal + server-verified Biteship shipping cost
+  const orderWithShip = await createEngineOrder({
+    db,
+    actor,
+    biteshipConfig: { configured: true, apiKey: 'test_biteship_key', originPostalCode: '42111' },
+    biteshipRatesFn: async () => ({
+      success: true,
+      pricing: [{ id: 'jne_reg', courier_code: 'jne', courier_service_code: 'reg', price: 18000 }]
+    }),
+    body: {
+      sourceModule: 'marketplace',
+      productId: 'ysnj_prod_1',
+      quantity: 2,
+      items: [{ productId: 'ysnj_prod_1', quantity: 2 }],
+      shippingMethod: 'jne_reg',
+      shippingAddress: { recipientName: 'Budi', address: 'Jl. Bambu 1', city: 'Jakarta', postalCode: '12110' }
+    }
+  });
+  assert.equal(orderWithShip.subtotalIdr, 200000);
+  assert.equal(orderWithShip.shippingCostIdr, 18000);
+  assert.equal(orderWithShip.totalIdr, 218000);
+  assert.equal(orderWithShip.shippingMethod, 'jne_reg');
+
+  // MarketplacePage removes simulated frontend BMC/bambuPAY options
+  const marketSrc = fs.readFileSync('src/pages/bamboochain/MarketplacePage.jsx', 'utf8');
+  assert.doesNotMatch(marketSrc, /Simulasi Web3/);
+  assert.doesNotMatch(marketSrc, /Simulasi bambuPAY/);
+  assert.match(marketSrc, /startEngineMidtransCheckout/);
+});

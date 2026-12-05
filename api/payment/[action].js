@@ -13,6 +13,7 @@ import { createDokuClient, getDokuChannelAvailability } from './_doku-client.js'
 import { createDuitkuClient, resolveDuitkuConfig } from './_duitku-client.js';
 import { initiateDuitkuEngineCheckout, processDuitkuNotification } from './_duitku-orchestration.js';
 import { createPayPalClient, resolvePayPalConfig } from './_paypal-client.js';
+import { createBiteshipShipment, getBiteshipTracking, resolveBiteshipConfig } from '../shipping/_biteship.js';
 import { createPayPalFxQuote, getLatestUsdIdrRate } from './_fx-service.js';
 import {
   capturePayPalEngineOrder,
@@ -226,9 +227,21 @@ export default async function handler(req, res) {
     const availability = getDokuChannelAvailability(createDokuClient());
     const paypalCfg = resolvePayPalConfig();
     const duitkuCfg = resolveDuitkuConfig();
+    const biteshipCfg = resolveBiteshipConfig();
+    const isProdEnv = process.env.VERCEL_ENV === 'production';
+    const hasMidtransKey = Boolean(String(process.env.MIDTRANS_SERVER_KEY || '').trim());
+    const midtransIsProd = process.env.MIDTRANS_IS_PRODUCTION === 'true';
+    const midtransAvailable = isProdEnv
+      ? (hasMidtransKey && midtransIsProd)
+      : (hasMidtransKey || !isProdEnv);
     return res.status(200).json({
       success: true,
       ...availability,
+      shipping: {
+        provider: 'biteship',
+        available: biteshipCfg.configured,
+        errorCode: biteshipCfg.errorCode || null
+      },
       providers: {
         doku: {
           label: 'DOKU — Indonesia Payment',
@@ -248,8 +261,9 @@ export default async function handler(req, res) {
         },
         midtrans: {
           label: 'Midtrans — Indonesia Payment',
-          available: Boolean(process.env.MIDTRANS_SERVER_KEY) || process.env.VERCEL_ENV !== 'production',
-          environment: process.env.MIDTRANS_IS_PRODUCTION === 'true' ? 'production' : 'sandbox'
+          available: midtransAvailable,
+          environment: midtransIsProd ? 'production' : 'sandbox',
+          errorCode: midtransAvailable ? null : 'MIDTRANS_NOT_CONFIGURED'
         },
         paypal: {
           label: 'PayPal — International Payment',
@@ -265,7 +279,7 @@ export default async function handler(req, res) {
     });
   }
 
-  if (['doku-order-create', 'doku-charge', 'doku-status', 'engine-order-create', 'engine-checkout', 'engine-duitku-checkout', 'engine-fx-quote', 'engine-paypal-checkout', 'engine-paypal-capture', 'engine-paypal-refund', 'engine-status', 'engine-orders'].includes(rawAction)) {
+  if (['doku-order-create', 'doku-charge', 'doku-status', 'engine-order-create', 'engine-checkout', 'engine-midtrans-checkout', 'engine-duitku-checkout', 'engine-fx-quote', 'engine-paypal-checkout', 'engine-paypal-capture', 'engine-paypal-refund', 'engine-shipment-create', 'engine-shipment-track', 'engine-status', 'engine-orders'].includes(rawAction)) {
     const cors = applyRestrictedCorsHeaders(req, res);
     if (!cors.allowed) {
       return res.status(403).json({ success: false, error: 'Origin not allowed by CORS policy.', code: 'CORS_ORIGIN_DENIED' });
@@ -290,7 +304,7 @@ export default async function handler(req, res) {
     }
 
     try {
-      if (['doku-order-create', 'doku-charge', 'engine-order-create', 'engine-checkout', 'engine-duitku-checkout', 'engine-fx-quote', 'engine-paypal-checkout', 'engine-paypal-capture'].includes(rawAction)) {
+      if (['doku-order-create', 'doku-charge', 'engine-order-create', 'engine-checkout', 'engine-midtrans-checkout', 'engine-duitku-checkout', 'engine-fx-quote', 'engine-paypal-checkout', 'engine-paypal-capture', 'engine-shipment-create'].includes(rawAction)) {
         const rateRes = await enforceDistributedPaymentRateLimit({
           db,
           action: rawAction,
@@ -370,6 +384,170 @@ export default async function handler(req, res) {
           paymentMethod: req.body?.paymentMethod || ''
         });
         return res.status(200).json({ success: true, ...result });
+      }
+      if (rawAction === 'engine-midtrans-checkout') {
+        if (req.method !== 'POST') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
+        const orderId = String(req.body?.orderId || '').trim();
+        if (!orderId) return res.status(422).json({ success: false, error: 'orderId is required.', code: 'INVALID_ORDER_ID' });
+
+        const isProdEnv = process.env.VERCEL_ENV === 'production';
+        const serverKey = String(process.env.MIDTRANS_SERVER_KEY || '').trim();
+        const midtransIsProd = process.env.MIDTRANS_IS_PRODUCTION === 'true';
+        if (!serverKey && isProdEnv) {
+          return res.status(503).json({ success: false, error: 'Midtrans Production belum dikonfigurasi pada server.', code: 'MIDTRANS_NOT_CONFIGURED' });
+        }
+        if (isProdEnv && !midtransIsProd) {
+          return res.status(503).json({ success: false, error: 'Midtrans Production mode belum diaktifkan.', code: 'MIDTRANS_SANDBOX_BLOCKED_IN_PROD' });
+        }
+
+        const orderRef = db.collection('payment_orders').doc(orderId);
+        const orderSnap = await orderRef.get();
+        const order = orderSnap.exists ? orderSnap.data() : null;
+        if (!order) return res.status(404).json({ success: false, error: 'Payment order not found.', code: 'ORDER_NOT_FOUND' });
+        if (order.userId !== actor.uid && actor.isAdmin !== true) {
+          return res.status(403).json({ success: false, error: 'Forbidden access to payment order.', code: 'FORBIDDEN_ORDER_ACCESS' });
+        }
+        if (order.paymentStatus === 'PAID') {
+          return res.status(409).json({ success: false, error: 'Order already paid.', code: 'ORDER_NOT_PAYABLE' });
+        }
+
+        let token = 'mock_midtrans_token_123';
+        let redirectUrl = 'https://simulator.sandbox.midtrans.com/payment';
+        if (serverKey) {
+          const authString = Buffer.from(`${serverKey}:`).toString('base64');
+          const baseUrl = midtransIsProd ? 'https://app.midtrans.com' : 'https://app.sandbox.midtrans.com';
+          const snapRes = await fetch(`${baseUrl}/snap/v1/transactions`, {
+            method: 'POST',
+            headers: {
+              Accept: 'application/json',
+              'Content-Type': 'application/json',
+              Authorization: `Basic ${authString}`
+            },
+            body: JSON.stringify({
+              transaction_details: {
+                order_id: order.orderId,
+                gross_amount: Math.round(Number(order.totalIdr))
+              },
+              customer_details: {
+                first_name: actor.displayName || actor.username || 'Pelanggan',
+                last_name: 'BaMbooChain',
+                email: actor.email || 'pelanggan@bamboochain.id'
+              },
+              credit_card: { secure: true }
+            })
+          });
+          const snapData = await snapRes.json().catch(() => ({}));
+          if (!snapRes.ok || !snapData.redirect_url) {
+            return res.status(502).json({
+              success: false,
+              error: Array.isArray(snapData.error_messages) ? snapData.error_messages.join(', ') : 'Gagal membuat transaksi Midtrans SNAP.',
+              code: 'MIDTRANS_CHECKOUT_FAILED'
+            });
+          }
+          token = snapData.token || null;
+          redirectUrl = snapData.redirect_url;
+        }
+
+        const now = new Date().toISOString();
+        await orderRef.set({
+          ...order,
+          provider: 'midtrans',
+          paymentStatus: 'PENDING',
+          midtransToken: token,
+          updatedAt: now
+        }, { merge: true });
+
+        return res.status(200).json({
+          success: true,
+          orderId,
+          provider: 'midtrans',
+          environment: midtransIsProd ? 'production' : 'sandbox',
+          paymentStatus: 'PENDING',
+          token,
+          redirectUrl
+        });
+      }
+      if (rawAction === 'engine-shipment-create') {
+        if (req.method !== 'POST') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
+        const orderId = String(req.body?.orderId || '').trim();
+        if (!orderId) return res.status(422).json({ success: false, error: 'orderId is required.', code: 'INVALID_ORDER_ID' });
+
+        const biteshipCfg = resolveBiteshipConfig();
+        if (!biteshipCfg.configured) {
+          return res.status(503).json({ success: false, error: 'Biteship belum dikonfigurasi pada server.', code: biteshipCfg.errorCode });
+        }
+
+        const orderRef = db.collection('payment_orders').doc(orderId);
+        const orderSnap = await orderRef.get();
+        const order = orderSnap.exists ? orderSnap.data() : null;
+        if (!order) return res.status(404).json({ success: false, error: 'Payment order not found.', code: 'ORDER_NOT_FOUND' });
+        if (order.userId !== actor.uid && actor.isAdmin !== true) {
+          return res.status(403).json({ success: false, error: 'Forbidden access to payment order.', code: 'FORBIDDEN_ORDER_ACCESS' });
+        }
+        if (order.paymentStatus !== 'PAID') {
+          return res.status(409).json({ success: false, error: 'Pengiriman hanya dapat dibuat setelah pembayaran berstatus PAID.', code: 'ORDER_NOT_PAID' });
+        }
+        if (order.waybillId && order.biteshipOrderId) {
+          return res.status(200).json({
+            success: true,
+            orderId,
+            biteshipOrderId: order.biteshipOrderId,
+            waybillId: order.waybillId,
+            trackingUrl: order.trackingUrl || null,
+            shippingStatus: order.shippingStatus || 'confirmed'
+          });
+        }
+
+        const ship = await createBiteshipShipment({
+          apiKey: biteshipCfg.apiKey,
+          order,
+          origin: { postalCode: biteshipCfg.originPostalCode }
+        });
+        const now = new Date().toISOString();
+        await orderRef.set({
+          ...order,
+          biteshipOrderId: ship.biteshipOrderId,
+          waybillId: ship.waybillId,
+          trackingUrl: ship.trackingUrl,
+          shippingStatus: ship.status,
+          updatedAt: now
+        }, { merge: true });
+
+        return res.status(200).json({ success: true, orderId, ...ship });
+      }
+      if (rawAction === 'engine-shipment-track') {
+        if (req.method !== 'GET') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
+        const orderId = String(req.query?.orderId || '').trim();
+        if (!orderId) return res.status(422).json({ success: false, error: 'orderId is required.', code: 'INVALID_ORDER_ID' });
+
+        const orderSnap = await db.collection('payment_orders').doc(orderId).get();
+        const order = orderSnap.exists ? orderSnap.data() : null;
+        if (!order) return res.status(404).json({ success: false, error: 'Payment order not found.', code: 'ORDER_NOT_FOUND' });
+        if (order.userId !== actor.uid && actor.isAdmin !== true) {
+          return res.status(403).json({ success: false, error: 'Forbidden access to payment order.', code: 'FORBIDDEN_ORDER_ACCESS' });
+        }
+        if (order.shippingMethod === 'pickup') {
+          return res.status(200).json({ success: true, orderId, shippingMethod: 'pickup', status: order.shippingStatus || 'pickup_ready', history: [] });
+        }
+        const biteshipCfg = resolveBiteshipConfig();
+        if (!biteshipCfg.configured) {
+          return res.status(200).json({
+            success: true,
+            orderId,
+            waybillId: order.waybillId || null,
+            trackingUrl: order.trackingUrl || null,
+            status: order.shippingStatus || 'pending_shipment',
+            history: []
+          });
+        }
+        const [courierCode] = String(order.shippingMethod || '').split('_');
+        const tracking = await getBiteshipTracking({
+          apiKey: biteshipCfg.apiKey,
+          biteshipTrackingId: order.biteshipOrderId || null,
+          waybillId: order.waybillId || null,
+          courierCode
+        });
+        return res.status(200).json({ success: true, orderId, ...tracking });
       }
       if (rawAction === 'engine-fx-quote') {
         if (req.method !== 'POST') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });

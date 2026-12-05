@@ -10,7 +10,7 @@ import AdSpace from '../../components/AdSpace';
 import BackButton from '../../components/BackButton';
 import PayPalCheckoutModal from '../../components/PayPalCheckoutModal';
 import PaymentHistoryPanel from '../../components/PaymentHistoryPanel';
-import { createEngineOrder, captureEnginePayPalOrder, startEngineDuitkuCheckout, fetchEngineOrderStatus } from '../../services/paymentEngineClient';
+import { createEngineOrder, captureEnginePayPalOrder, startEngineDuitkuCheckout, startEngineMidtransCheckout, fetchEngineOrderStatus } from '../../services/paymentEngineClient';
 import { fetchAvailablePaymentChannels } from '../../services/paymentEngineClient';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
@@ -285,7 +285,7 @@ const MarketplacePage = () => {
   const [chatInput, setChatInput] = useState('');
   const [showCartModal, setShowCartModal] = useState(false);
   const [cartStatus, setCartStatus] = useState(''); // '', 'shipping', 'payment', 'success'
-  const [paymentMethod, setPaymentMethod] = useState('bank'); // Default ke Transfer Bank
+  const [paymentMethod, setPaymentMethod] = useState(''); // Wajib pilih metode pembayaran aktif
   const [shippingMethod, setShippingMethod] = useState('');
 
   useEffect(() => {
@@ -772,8 +772,16 @@ const MarketplacePage = () => {
           items: cart.map(item => ({ id: item.id, name: item.name, quantity: item.qty, value: item.priceIdr }))
         })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        setShippingOptions([
+          { id: 'pickup', name: t('market_ship_pickup_name'), desc: t('market_ship_pickup_desc'), price: 0 }
+        ]);
+        setShippingMethod('pickup');
+        if (data.code === 'BITESHIP_NOT_CONFIGURED') {
+          showToast('Pengiriman kurir Biteship sedang dalam aktivasi. Gunakan Ambil Sendiri (Hub Yayasan).', 'info');
+          return;
+        }
         throw new Error(data.error || "Gagal menghubungi server ongkir");
       }
       if (data.pricing) {
@@ -897,7 +905,14 @@ const MarketplacePage = () => {
           sourceModule: 'marketplace',
           productId: String(cart[0].id),
           quantity: cart[0].qty,
-          items: cart.map((item) => ({ productId: String(item.id), quantity: item.qty }))
+          items: cart.map((item) => ({ productId: String(item.id), quantity: item.qty })),
+          shippingMethod: shippingMethod || 'pickup',
+          shippingAddress: {
+            recipientName: shippingAddress.recipientName || user?.username || 'Pelanggan',
+            address: shippingAddress.address || 'Alamat Pengiriman',
+            city: shippingAddress.city || 'Alamat Pengiriman',
+            postalCode: shippingAddress.postalCode || '12110'
+          }
         });
         const dkRes = await startEngineDuitkuCheckout({
           orderId: engineOrder.orderId,
@@ -921,7 +936,14 @@ const MarketplacePage = () => {
           sourceModule: 'marketplace',
           productId: String(cart[0].id),
           quantity: cart[0].qty,
-          items: cart.map((item) => ({ productId: String(item.id), quantity: item.qty }))
+          items: cart.map((item) => ({ productId: String(item.id), quantity: item.qty })),
+          shippingMethod: shippingMethod || 'pickup',
+          shippingAddress: {
+            recipientName: shippingAddress.recipientName || user?.username || 'Pelanggan',
+            address: shippingAddress.address || 'Alamat Pengiriman',
+            city: shippingAddress.city || 'Alamat Pengiriman',
+            postalCode: shippingAddress.postalCode || '12110'
+          }
         });
         setPaypalOrderIdForModal(engineOrder.orderId);
         setCartStatus('payment');
@@ -929,58 +951,35 @@ const MarketplacePage = () => {
         return;
       }
 
-      const orderData = {
-        items: cart,
-        totalIdr: finalTotalIdr,
-        shippingAddress: {
-          recipientName: shippingAddress.recipientName || user?.username || 'Pelanggan',
-          address: shippingAddress.address || 'Alamat Pengiriman',
-          city: shippingAddress.city || 'Alamat Pengiriman',
-          postalCode: shippingAddress.postalCode || '12110'
-        },
-        paymentMethod: paymentMethod,
-        shippingMethod: shippingMethod
-      };
-
-      const newOrder = await createOrder(orderData);
-      
-      if (!newOrder) throw new Error("Gagal membuat pesanan di database");
-
       if (paymentMethod === 'bank') {
-        // Panggil Midtrans API
-        const res = await fetch('/api/payment/midtrans-charge', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-             order_id: newOrder.id,
-             gross_amount: finalTotalIdr,
-             items: cart.map(item => ({ id: item.id.toString(), price: item.priceIdr, quantity: item.qty, name: getProductField(item, 'name').substring(0, 50) }))
-          })
-        });
-        const data = await res.json();
-        
-        if (data.redirect_url) {
-           // Arahkan halaman saat ini ke Midtrans (menghindari blokir popup browser)
-           window.location.href = data.redirect_url;
-           return; // Hentikan eksekusi React agar browser punya waktu untuk berpindah halaman
-        } else {
-           throw new Error(data.error || "Gagal memuat sistem Midtrans");
+        const currentUser = auth?.currentUser;
+        if (!currentUser) {
+          throw new Error("Silakan login terlebih dahulu untuk membayar dengan Midtrans.");
         }
-      } else if (paymentMethod === 'bmc') {
-        // Simulasi Web3 / Smart Contract Delay
-        await new Promise(r => setTimeout(r, 2000));
-      } else if (paymentMethod === 'credit') {
-        // Simulasi bambuPAY
-        await new Promise(r => setTimeout(r, 1000));
+        const validIds = new Set((fbProducts || []).map((p) => p.id));
+        const invalidItem = cart.find((item) => typeof item.id !== 'string' || !validIds.has(item.id));
+        if (invalidItem) {
+          throw new Error(`Produk "${getProductField(invalidItem, 'name') || invalidItem.id}" bukan produk Firestore yang valid. Hapus dari keranjang dan pilih produk dari katalog.`);
+        }
+        const engineOrder = await createEngineOrder({
+          sourceModule: 'marketplace',
+          productId: String(cart[0].id),
+          quantity: cart[0].qty,
+          items: cart.map((item) => ({ productId: String(item.id), quantity: item.qty })),
+          shippingMethod: shippingMethod || 'pickup',
+          shippingAddress: {
+            recipientName: shippingAddress.recipientName || user?.username || 'Pelanggan',
+            address: shippingAddress.address || 'Alamat Pengiriman',
+            city: shippingAddress.city || 'Alamat Pengiriman',
+            postalCode: shippingAddress.postalCode || '12110'
+          }
+        });
+        const midRes = await startEngineMidtransCheckout({ orderId: engineOrder.orderId });
+        window.location.href = midRes.redirectUrl;
+        return;
       }
 
-      setOrderTracking({
-        id: newOrder.id,
-        statusKey: 'market_checkout_awaiting_verification',
-        date: new Date().toLocaleString()
-      });
-      setCartStatus('success');
-      showToast(t('market_toast_order_success').replace('{id}', newOrder.id));
+      throw new Error("Metode pembayaran yang dipilih belum aktif di server.");
       
     } catch (err) {
       console.error(err);
@@ -1557,24 +1556,42 @@ const MarketplacePage = () => {
               <>
                 <h2 style={{ marginBottom: '24px' }}>{t('market_checkout_payment')}</h2>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '30px' }}>
-                  <div className="glass" onClick={() => setPaymentMethod('doku')} style={{ padding: '20px', borderRadius: '20px', border: paymentMethod === 'doku' ? '2px solid var(--primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px' }}>
-                     <CreditCard size={24} color="#e03131" />
-                     <div style={{ flex: 1 }}>
-                        <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>DOKU — Indonesia Payment</div>
-                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                          {providerStatus?.providers?.doku?.available
-                            ? `Aktif: ${providerStatus.providers.doku.activeChannels.map(c => c.label).join(', ')} (Khusus Produk YSNJ)`
-                            : 'Sedang dalam proses aktivasi (Khusus Produk YSNJ)'}
-                        </div>
-                     </div>
-                  </div>
-                  <div className="glass" onClick={() => setPaymentMethod('bank')} style={{ padding: '20px', borderRadius: '20px', border: paymentMethod === 'bank' ? '2px solid var(--primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px' }}>
-                     <Landmark size={24} color="#00529C" />
-                     <div style={{ flex: 1 }}>
-                        <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>Midtrans — Indonesia Payment</div>
-                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Pembayaran instan VA / QRIS</div>
-                     </div>
-                  </div>
+                  {providerStatus?.providers?.doku?.available ? (
+                    <div className="glass" onClick={() => setPaymentMethod('doku')} style={{ padding: '20px', borderRadius: '20px', border: paymentMethod === 'doku' ? '2px solid var(--primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px' }}>
+                       <CreditCard size={24} color="#e03131" />
+                       <div style={{ flex: 1 }}>
+                          <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>DOKU — Indonesia Payment</div>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                            Aktif: {providerStatus.providers.doku.activeChannels.map(c => c.label).join(', ')} (Khusus Produk YSNJ)
+                          </div>
+                       </div>
+                    </div>
+                  ) : (
+                    <div className="glass" style={{ padding: '20px', borderRadius: '20px', border: '1px solid var(--border-color)', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px', opacity: 0.65 }}>
+                       <CreditCard size={24} color="#64748b" />
+                       <div style={{ flex: 1 }}>
+                          <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>DOKU — Indonesia Payment</div>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Sedang dalam proses aktivasi (Khusus Produk YSNJ)</div>
+                       </div>
+                    </div>
+                  )}
+                  {providerStatus?.providers?.midtrans?.available ? (
+                    <div className="glass" onClick={() => setPaymentMethod('bank')} style={{ padding: '20px', borderRadius: '20px', border: paymentMethod === 'bank' ? '2px solid var(--primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px' }}>
+                       <Landmark size={24} color="#00529C" />
+                       <div style={{ flex: 1 }}>
+                          <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>Midtrans — Indonesia Payment</div>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Pembayaran instan VA / QRIS</div>
+                       </div>
+                    </div>
+                  ) : (
+                    <div className="glass" style={{ padding: '20px', borderRadius: '20px', border: '1px solid var(--border-color)', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px', opacity: 0.65 }}>
+                       <Landmark size={24} color="#64748b" />
+                       <div style={{ flex: 1 }}>
+                          <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>Midtrans — Indonesia Payment</div>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Sedang dalam proses aktivasi</div>
+                       </div>
+                    </div>
+                  )}
                   {providerStatus?.providers?.duitku?.available ? (
                     <div className="glass" onClick={() => setPaymentMethod('duitku')} style={{ padding: '20px', borderRadius: '20px', border: paymentMethod === 'duitku' ? '2px solid #0b7285' : '1px solid var(--border-color)', cursor: 'pointer', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px' }}>
                        <CreditCard size={24} color="#0b7285" />
@@ -1609,20 +1626,6 @@ const MarketplacePage = () => {
                        </div>
                     </div>
                   )}
-                  <div className="glass" onClick={() => setPaymentMethod('bmc')} style={{ padding: '20px', borderRadius: '20px', border: paymentMethod === 'bmc' ? '2px solid var(--primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px' }}>
-                     <Wallet size={24} color="#f59f00" />
-                     <div style={{ flex: 1 }}>
-                        <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>BMC Token (Web3)</div>
-                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Bayar dengan dompet MetaMask/TrustWallet</div>
-                     </div>
-                  </div>
-                  <div className="glass" onClick={() => setPaymentMethod('credit')} style={{ padding: '20px', borderRadius: '20px', border: paymentMethod === 'credit' ? '2px solid var(--primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px' }}>
-                     <ShieldCheck size={24} color="var(--primary)" />
-                     <div style={{ flex: 1 }}>
-                        <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>bambuPAY Credit (Escrow)</div>
-                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Potong saldo BaMbooChain Wallet Anda</div>
-                     </div>
-                  </div>
                 </div>
                 <div style={{ background: 'var(--bg-secondary)', padding: '15px', borderRadius: '12px', marginBottom: '20px', border: '1px solid var(--border-color)', color: 'var(--text-main)' }}>
                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '5px' }}>

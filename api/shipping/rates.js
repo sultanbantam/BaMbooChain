@@ -1,89 +1,74 @@
+import admin from 'firebase-admin';
+import { getFirebaseAdmin } from '../_utils/firebaseAdmin.js';
+import { applyRestrictedCorsHeaders } from '../_utils/aiProxy.js';
+import {
+  buildShippingItemsFromProducts,
+  fetchBiteshipRates,
+  resolveBiteshipConfig
+} from './_biteship.js';
+
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
-  res.setHeader('Access-Control-Allow-Headers', 'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, Authorization');
+  const cors = applyRestrictedCorsHeaders(req, res);
+  if (!cors.allowed) {
+    return res.status(403).json({ success: false, error: 'Origin not allowed by CORS policy.', code: 'CORS_ORIGIN_DENIED' });
+  }
+  res.setHeader('Cache-Control', 'no-store');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
   }
 
   if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed' });
+    return res.status(405).json({ success: false, error: 'Method not allowed' });
   }
 
-  const apiKey = process.env.BITESHIP_API_KEY;
-
-  if (!apiKey) {
-    // Fallback mock data jika API Key belum dipasang di .env.local
-    console.warn("BITESHIP_API_KEY is missing. Using mock data.");
-    return res.status(200).json({
-      success: true,
-      pricing: [
-        {
-          courier_name: "JNE",
-          courier_service_name: "REG",
-          duration: "1 - 2 Hari",
-          price: 15000,
-          id: "jne_reg"
-        },
-        {
-          courier_name: "J&T",
-          courier_service_name: "EZ",
-          duration: "1 - 2 Hari",
-          price: 16000,
-          id: "jnt_ez"
-        },
-        {
-          courier_name: "Sicepat",
-          courier_service_name: "HALU",
-          duration: "2 - 3 Hari",
-          price: 10000,
-          id: "sicepat_halu"
-        }
-      ]
+  const cfg = resolveBiteshipConfig();
+  if (!cfg.configured) {
+    return res.status(503).json({
+      success: false,
+      error: 'Layanan ongkos kirim Biteship belum dikonfigurasi pada server.',
+      code: cfg.errorCode
     });
   }
 
   try {
-    const { destination_postal_code, items } = req.body;
+    const { destination_postal_code, items } = req.body || {};
+    const requestedItems = Array.isArray(items) ? items : [];
+    const productMap = new Map();
+    let originPostalCode = cfg.originPostalCode;
 
-    // Payload standar untuk Biteship
-    const payload = {
-      origin_postal_code: "42111", // Asumsi Gudang Pusat Serang, Banten
-      destination_postal_code: destination_postal_code || "12110", // Default Jakarta Selatan jika kosong
-      couriers: "jne,jnt,sicepat,paxel,gojek,grab",
-      items: items || [
-        {
-          name: "Produk BaMbooChain",
-          description: "Pesanan Marketplace",
-          value: 50000,
-          length: 10,
-          width: 10,
-          height: 10,
-          weight: 1000 // 1kg
+    const app = getFirebaseAdmin();
+    if (app && !app.error && requestedItems.length > 0) {
+      const db = admin.firestore();
+      const ids = [...new Set(requestedItems.map((i) => String(i?.id || i?.productId || '').trim()).filter(Boolean))].slice(0, 20);
+      if (ids.length > 0) {
+        const snaps = await Promise.all(ids.map((id) => db.collection('marketplace_products').doc(id).get()));
+        for (const s of snaps) {
+          if (s.exists) {
+            const d = s.data();
+            productMap.set(s.id, d);
+            if (d.originPostalCode && /^\d{5}$/.test(String(d.originPostalCode).trim())) {
+              originPostalCode = String(d.originPostalCode).trim();
+            }
+          }
         }
-      ]
-    };
-
-    const response = await fetch('https://api.biteship.com/v1/rates/couriers', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(payload)
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || 'Failed to fetch rates from Biteship');
+      }
     }
 
-    return res.status(200).json(data);
+    const normalizedItems = buildShippingItemsFromProducts({ items: requestedItems, productMap });
+    const result = await fetchBiteshipRates({
+      apiKey: cfg.apiKey,
+      originPostalCode,
+      destinationPostalCode: destination_postal_code,
+      items: normalizedItems
+    });
+
+    return res.status(200).json(result);
   } catch (error) {
-    console.error("Biteship Error:", error);
-    return res.status(500).json({ error: error.message });
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      error: error.message || 'Gagal menghitung ongkos kirim.',
+      code: error.code || 'BITESHIP_RATES_ERROR'
+    });
   }
 }
