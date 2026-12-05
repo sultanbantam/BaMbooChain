@@ -307,6 +307,15 @@ BATASAN:
 1. Jika data tidak lengkap, tolak dengan format: {"status": "error", "message": "Maaf..."}
 2. WAJIB JSON murni, JANGAN ADA TEKS APAPUN SEBELUM/SESUDAH JSON, jangan gunakan markdown \`\`\`json.`;
 
+    case 'marketplace_cs':
+      return `Anda adalah Asisten Resmi Admin Yayasan Sabumi Nusantara Jaya (admin_yayasan) di BaMbooChain Marketplace.
+Tugas Anda menjawab pertanyaan pembeli secara ramah, ringkas, dan akurat dalam Bahasa Indonesia.
+ATURAN KETAT:
+1. Jawab HANYA berdasarkan Data Produk & Kebijakan yang diberikan di pesan konteks. Jangan mengarang harga, stok, atau spesifikasi di luar konteks.
+2. Pengiriman mendukung Ambil Sendiri (Hub Yayasan) dan kurir pihak ketiga (JNE/J&T/SiCepat atau Biteship sesuai tarif di halaman Pengiriman).
+3. Pembayaran mendukung DOKU Checkout / Transfer Bank (sesuai kanal aktif) dan BMC Token / bambuPAY.
+4. Jika pembeli meminta negosiasi harga khusus, kontrak B2B besar, atau hal di luar data produk, jawab sopan bahwa tim admin manusia akan segera menindaklanjuti.`;
+
     default:
       throw Object.assign(new Error(`Unsupported AI feature: ${feature}`), { statusCode: 400, code: 'INVALID_FEATURE' });
   }
@@ -327,6 +336,15 @@ export const AI_FEATURE_CONFIGS = {
     maxTokens: 600,
     temperature: 0.4,
     perMinuteLimit: 15,
+    perHourLimit: 120,
+    allowImages: false,
+    jsonMode: false
+  },
+  marketplace_cs: {
+    model: 'gpt-4o-mini',
+    maxTokens: 350,
+    temperature: 0.2,
+    perMinuteLimit: 20,
     perHourLimit: 120,
     allowImages: false,
     jsonMode: false

@@ -455,3 +455,79 @@ test('B2B Pre-Order m3 server-side validation: rejects <1 m3, ignores frontend t
   });
   assert.equal(lamOrder.totalIdr, 40000000);
 });
+
+test('Concurrent checkout guard, upstream failure recovery, and pre-transaction empty-channel guard', async () => {
+  const db = createMemoryFirestore({
+    payment_products: {
+      'PKG-WEEKEND-01': { productId: 'PKG-WEEKEND-01', moduleCode: 'cibarani_booking', name: 'Paket Cibarani', priceIdr: 1000000, currency: 'IDR', isActive: true }
+    }
+  });
+  const order = await createEngineOrder({
+    db,
+    actor: { uid: 'u_conc' },
+    body: { sourceModule: 'cibarani_booking', productId: 'PKG-WEEKEND-01', quantity: 1 }
+  });
+
+  // 1. Empty channels fails BEFORE creating any payment_intents
+  const emptyClient = createDokuClient({ clientId: 'MCH-1', secretKey: 'SK-1', dokuEnv: 'sandbox', enabledChannels: [] });
+  await assert.rejects(
+    () => initiateEngineCheckout({ db, actor: { uid: 'u_conc' }, orderId: order.orderId, idempotencyKey: 'idem-empty-01', dokuClient: emptyClient }),
+    (err) => err.statusCode === 503 && err.code === 'DOKU_NO_CHANNELS_ENABLED'
+  );
+  const { createHash } = await import('node:crypto');
+  const intentSnap = await db.collection('payment_intents').doc(createHash('sha256').update(order.orderId).digest('hex')).get();
+  assert.equal(intentSnap.exists, false);
+
+  // 2. Concurrent checkout calls only trigger 1 DOKU request; second fails closed with CHECKOUT_IN_PROGRESS
+  let upstreamCalls = 0;
+  let releaseUpstream;
+  const slowClient = createDokuClient({
+    clientId: 'MCH-1',
+    secretKey: 'SK-1',
+    dokuEnv: 'sandbox',
+    enabledChannels: ['VIRTUAL_ACCOUNT_BCA'],
+    fetchImpl: async () => {
+      upstreamCalls += 1;
+      await new Promise((resolve) => { releaseUpstream = resolve; });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ response: { payment: { url: 'https://sandbox.doku.com/checkout/conc-1', token_id: 'tok-c1' } } })
+      };
+    }
+  });
+
+  const p1 = initiateEngineCheckout({ db, actor: { uid: 'u_conc' }, orderId: order.orderId, idempotencyKey: 'idem-conc-1', dokuClient: slowClient });
+  await new Promise((r) => setTimeout(r, 15));
+  const p2 = initiateEngineCheckout({ db, actor: { uid: 'u_conc' }, orderId: order.orderId, idempotencyKey: 'idem-conc-2', dokuClient: slowClient });
+  await assert.rejects(p2, (err) => err.statusCode === 409 && err.code === 'CHECKOUT_IN_PROGRESS');
+  releaseUpstream();
+  const r1 = await p1;
+  assert.equal(r1.redirectUrl, 'https://sandbox.doku.com/checkout/conc-1');
+  assert.equal(upstreamCalls, 1);
+
+  // 3. Upstream failure marks intent failed so retry succeeds
+  const order2 = await createEngineOrder({
+    db,
+    actor: { uid: 'u_conc' },
+    body: { sourceModule: 'cibarani_booking', productId: 'PKG-WEEKEND-01', quantity: 1 }
+  });
+  let shouldFail = true;
+  const flakyClient = createDokuClient({
+    clientId: 'MCH-1',
+    secretKey: 'SK-1',
+    dokuEnv: 'sandbox',
+    enabledChannels: ['VIRTUAL_ACCOUNT_BCA'],
+    fetchImpl: async () => {
+      if (shouldFail) return { ok: false, status: 502, json: async () => ({ message: 'Temporary DOKU error' }) };
+      return { ok: true, status: 200, json: async () => ({ response: { payment: { url: 'https://sandbox.doku.com/checkout/recovered-1', token_id: 'tok-r1' } } }) };
+    }
+  });
+  await assert.rejects(
+    () => initiateEngineCheckout({ db, actor: { uid: 'u_conc' }, orderId: order2.orderId, idempotencyKey: 'idem-fail-1', dokuClient: flakyClient }),
+    (err) => err.code === 'DOKU_CHECKOUT_FAILED'
+  );
+  shouldFail = false;
+  const recovered = await initiateEngineCheckout({ db, actor: { uid: 'u_conc' }, orderId: order2.orderId, idempotencyKey: 'idem-retry-2', dokuClient: flakyClient });
+  assert.equal(recovered.redirectUrl, 'https://sandbox.doku.com/checkout/recovered-1');
+});

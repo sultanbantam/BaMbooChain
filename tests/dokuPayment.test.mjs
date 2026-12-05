@@ -9,6 +9,7 @@ import {
   createDokuSandboxClient,
   DEFAULT_DOKU_ENABLED_CHANNELS,
   formatDokuTimestamp,
+  getDokuChannelAvailability,
   resolveDokuEnabledChannels,
   verifyDokuWebhookSignature
 } from '../api/payment/_doku-client.js';
@@ -602,4 +603,41 @@ test('createDokuClient fails closed when DOKU_ENABLED_CHANNELS is missing/empty/
   assert.equal(capturedPayload.payment.payment_method_types.includes('CREDIT_CARD'), false);
   assert.equal(capturedPayload.payment.payment_method_types.includes('VIRTUAL_ACCOUNT_BCA'), false);
   assert.equal(res.environment, 'production');
+});
+
+test('DOKU channel availability separates Sandbox vs Production env vars and hides unapproved methods', () => {
+  const mixedEnv = {
+    DOKU_SANDBOX_ENABLED_CHANNELS: 'VIRTUAL_ACCOUNT_BCA,CREDIT_CARD',
+    DOKU_PRODUCTION_ENABLED_CHANNELS: ''
+  };
+  assert.deepEqual(
+    resolveDokuEnabledChannels(undefined, { dokuEnv: 'sandbox', env: mixedEnv }),
+    ['VIRTUAL_ACCOUNT_BCA', 'CREDIT_CARD']
+  );
+  assert.deepEqual(
+    resolveDokuEnabledChannels(undefined, { dokuEnv: 'production', env: mixedEnv }),
+    []
+  );
+
+  const prodEmptyClient = createDokuClient({
+    clientId: 'BRN-PROD-1',
+    secretKey: 'SK-PROD-1',
+    dokuEnv: 'production',
+    enabledChannels: []
+  });
+  const prodAvail = getDokuChannelAvailability(prodEmptyClient);
+  assert.equal(prodAvail.checkoutAvailable, false);
+  assert.deepEqual(prodAvail.activeChannels, []);
+  assert.equal(prodAvail.unavailableChannels.every((c) => c.status === 'ACTIVATING'), true);
+
+  const sandboxClient = createDokuClient({
+    clientId: 'BRN-SBX-1',
+    secretKey: 'SK-SBX-1',
+    dokuEnv: 'sandbox',
+    enabledChannels: ['VIRTUAL_ACCOUNT_BCA', 'CREDIT_CARD']
+  });
+  const sbxAvail = getDokuChannelAvailability(sandboxClient);
+  assert.equal(sbxAvail.checkoutAvailable, true);
+  assert.deepEqual(sbxAvail.activeChannels.map((c) => c.code), ['VIRTUAL_ACCOUNT_BCA', 'CREDIT_CARD']);
+  assert.deepEqual(sbxAvail.unavailableChannels.map((c) => c.code), ['QRIS']);
 });

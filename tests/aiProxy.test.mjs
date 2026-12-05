@@ -51,11 +51,11 @@ test('AI proxy never uses VITE_OPENAI_API_KEY when OPENAI_API_KEY is unset', asy
   }
 });
 
-test('All 7 AI features enforce server-side model, max_tokens, detail:low, and cost logging', async () => {
+test('All 8 AI features enforce server-side model, max_tokens, detail:low, and cost logging', async () => {
   const features = Object.keys(AI_FEATURE_CONFIGS);
   assert.deepEqual(
     features.sort(),
-    ['bambubot', 'bambupedia', 'bursa', 'meeting', 'taxonomy', 'track_record', 'wanipiro']
+    ['bambubot', 'bambupedia', 'bursa', 'marketplace_cs', 'meeting', 'taxonomy', 'track_record', 'wanipiro']
   );
 
   await withOpenAiKey('sk-server-test-only', async () => {

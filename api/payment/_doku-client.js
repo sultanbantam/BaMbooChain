@@ -47,18 +47,79 @@ export function filterAllowedDokuChannels(channels, { allowQris = false } = {}) 
   return result;
 }
 
+export const DOKU_CHANNEL_CATALOG = Object.freeze({
+  VIRTUAL_ACCOUNT_BCA: { code: 'VIRTUAL_ACCOUNT_BCA', label: 'Virtual Account BCA', category: 'virtual_account' },
+  VIRTUAL_ACCOUNT_MANDIRI: { code: 'VIRTUAL_ACCOUNT_MANDIRI', label: 'Virtual Account Mandiri', category: 'virtual_account' },
+  VIRTUAL_ACCOUNT_BRI: { code: 'VIRTUAL_ACCOUNT_BRI', label: 'Virtual Account BRI', category: 'virtual_account' },
+  VIRTUAL_ACCOUNT_BNI: { code: 'VIRTUAL_ACCOUNT_BNI', label: 'Virtual Account BNI', category: 'virtual_account' },
+  VIRTUAL_ACCOUNT_PERMATA: { code: 'VIRTUAL_ACCOUNT_PERMATA', label: 'Virtual Account Permata', category: 'virtual_account' },
+  CREDIT_CARD: { code: 'CREDIT_CARD', label: 'Kartu Kredit / Debit (3DS)', category: 'cards' },
+  QRIS: { code: 'QRIS', label: 'QRIS', category: 'qris' }
+});
+
+export function resolveEnvScopedDokuChannelsRaw(dokuEnv = process.env.DOKU_ENV || 'sandbox', env = process.env) {
+  const cleanEnv = String(dokuEnv || '').trim().toLowerCase();
+  if (cleanEnv === 'production') {
+    return env?.DOKU_PRODUCTION_ENABLED_CHANNELS ?? env?.DOKU_ENABLED_CHANNELS;
+  }
+  if (cleanEnv === 'sandbox') {
+    return env?.DOKU_SANDBOX_ENABLED_CHANNELS ?? env?.DOKU_ENABLED_CHANNELS;
+  }
+  return undefined;
+}
+
 export function resolveDokuEnabledChannels(
-  raw = process.env.DOKU_ENABLED_CHANNELS,
-  { allowQris = process.env.DOKU_QRIS_APPROVED === 'true' } = {}
+  raw,
+  {
+    dokuEnv = process.env.DOKU_ENV || 'sandbox',
+    allowQris = process.env.DOKU_QRIS_APPROVED === 'true',
+    env = process.env
+  } = {}
 ) {
-  if (!raw || typeof raw !== 'string' || !raw.trim()) {
+  const effectiveRaw = raw !== undefined ? raw : resolveEnvScopedDokuChannelsRaw(dokuEnv, env);
+  if (!effectiveRaw || typeof effectiveRaw !== 'string' || !effectiveRaw.trim()) {
     return [];
   }
-  const parsed = raw
+  const parsed = effectiveRaw
     .split(',')
     .map((s) => s.trim().toUpperCase())
     .filter(Boolean);
   return filterAllowedDokuChannels(parsed, { allowQris });
+}
+
+export function getDokuChannelAvailability(dokuClient) {
+  const environment = dokuClient?.environment || 'unconfigured';
+  const configured = Boolean(dokuClient?.configured);
+  const enabledCodes = configured && Array.isArray(dokuClient?.enabledChannels) ? dokuClient.enabledChannels : [];
+  const enabledSet = new Set(enabledCodes);
+
+  const activeChannels = enabledCodes.map((code) => ({
+    code,
+    label: DOKU_CHANNEL_CATALOG[code]?.label || code,
+    category: DOKU_CHANNEL_CATALOG[code]?.category || 'other',
+    status: 'ACTIVE'
+  }));
+
+  const unavailableChannels = ['VIRTUAL_ACCOUNT_BCA', 'CREDIT_CARD', 'QRIS']
+    .filter((code) => !enabledSet.has(code))
+    .map((code) => ({
+      code,
+      label: DOKU_CHANNEL_CATALOG[code].label,
+      category: DOKU_CHANNEL_CATALOG[code].category,
+      status: 'ACTIVATING',
+      message: `${DOKU_CHANNEL_CATALOG[code].label} sedang dalam proses aktivasi.`
+    }));
+
+  const checkoutAvailable = configured && activeChannels.length > 0;
+  return {
+    environment,
+    checkoutAvailable,
+    activeChannels,
+    unavailableChannels,
+    message: checkoutAvailable
+      ? `Metode pembayaran aktif (${environment}): ${activeChannels.map((c) => c.label).join(', ')}.`
+      : 'Pembayaran DOKU belum tersedia: kanal pembayaran sedang dalam proses aktivasi.'
+  };
 }
 
 export function formatDokuTimestamp(date = new Date()) {
@@ -173,7 +234,7 @@ export function createDokuClient({
   secretKey = process.env.DOKU_SECRET_KEY,
   dokuEnv = process.env.DOKU_ENV || 'sandbox',
   allowQris = process.env.DOKU_QRIS_APPROVED === 'true',
-  enabledChannels = resolveDokuEnabledChannels(process.env.DOKU_ENABLED_CHANNELS, { allowQris }),
+  enabledChannels = resolveDokuEnabledChannels(undefined, { dokuEnv, allowQris }),
   allowedEnvs = ['sandbox', 'production'],
   fetchImpl = globalThis.fetch,
   timeoutMs = 20_000
@@ -264,10 +325,13 @@ export function createDokuClient({
       paymentDueMinutes = 60
     }) {
       if (activeChannels.length === 0) {
-        throw Object.assign(new Error('No DOKU payment channels are explicitly enabled.'), {
-          statusCode: 503,
-          code: 'DOKU_NO_CHANNELS_ENABLED'
-        });
+        throw Object.assign(
+          new Error('Metode pembayaran DOKU belum tersedia: kanal pembayaran sedang dalam proses aktivasi.'),
+          {
+            statusCode: 503,
+            code: 'DOKU_NO_CHANNELS_ENABLED'
+          }
+        );
       }
       const lineItems = items.map((item) => ({
         id: String(item.productId || item.id).slice(0, 64),
