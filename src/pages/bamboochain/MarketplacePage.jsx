@@ -391,9 +391,18 @@ const MarketplacePage = () => {
   const [dokuCheckoutSession, setDokuCheckoutSession] = useState(null);
   const [paypalOrderIdForModal, setPaypalOrderIdForModal] = useState(null);
   const [providerStatus, setProviderStatus] = useState(null);
+  const [providerLoadError, setProviderLoadError] = useState('');
 
   useEffect(() => {
-    fetchAvailablePaymentChannels().then(setProviderStatus).catch(() => {});
+    fetchAvailablePaymentChannels()
+      .then((res) => {
+        setProviderStatus(res);
+        setProviderLoadError('');
+      })
+      .catch((err) => {
+        setProviderStatus(null);
+        setProviderLoadError(err?.message || 'Gagal memuat metode pembayaran dari server.');
+      });
   }, []);
   const [isUploadingProduct, setIsUploadingProduct] = useState(false);
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
@@ -754,6 +763,7 @@ const MarketplacePage = () => {
     { id: 'pickup', name: t('market_ship_pickup_name'), desc: t('market_ship_pickup_desc'), price: 0 }
   ]);
   const [isLoadingRates, setIsLoadingRates] = useState(false);
+  const [shippingRateError, setShippingRateError] = useState('');
   const [shippingAddress, setShippingAddress] = useState({
     recipientName: '',
     address: '',
@@ -769,6 +779,7 @@ const MarketplacePage = () => {
 
   const fetchShippingRates = async (postalCode = shippingAddress.postalCode || '12110') => {
     setIsLoadingRates(true);
+    setShippingRateError('');
     try {
       const res = await fetch('/api/shipping/rates', {
         method: 'POST',
@@ -785,7 +796,8 @@ const MarketplacePage = () => {
         ]);
         setShippingMethod('pickup');
         if (data.code === 'BITESHIP_NOT_CONFIGURED') {
-          showToast('Pengiriman kurir Biteship sedang dalam aktivasi. Gunakan Ambil Sendiri (Hub Yayasan).', 'info');
+          setShippingRateError('Pengiriman kurir Biteship sedang dalam aktivasi. Gunakan Ambil Sendiri (Hub Yayasan).');
+          showToast('Pengiriman kurir Biteship sedang dalam aktivasi. Gunakan Ambil Sendiri (Hub Yayasan).', 'error');
           return;
         }
         throw new Error(data.error || "Gagal menghubungi server ongkir");
@@ -805,7 +817,9 @@ const MarketplacePage = () => {
       }
     } catch (err) {
       console.error("Shipping Fetch Error:", err);
-      showToast("Gagal mengambil tarif pengiriman: " + err.message);
+      const errMsg = err?.message || "Gagal mengambil tarif pengiriman";
+      setShippingRateError(errMsg);
+      showToast("Gagal mengambil tarif pengiriman: " + errMsg, 'error');
     } finally {
       setIsLoadingRates(false);
     }
@@ -1676,9 +1690,41 @@ const MarketplacePage = () => {
                     {checkoutError}
                   </div>
                 )}
+                {!providerStatus?.providers?.doku?.available &&
+                  !providerStatus?.providers?.midtrans?.available &&
+                  !providerStatus?.providers?.duitku?.available &&
+                  !providerStatus?.providers?.paypal?.available && (
+                    <div style={{ background: 'rgba(224,49,49,0.12)', border: '1px solid #e03131', color: '#ff8787', padding: '12px 14px', borderRadius: '12px', marginBottom: '16px', fontSize: '0.85rem' }}>
+                      {providerLoadError
+                        ? `Layanan pembayaran sedang tidak tersedia: ${providerLoadError}`
+                        : 'Belum ada kanal pembayaran yang aktif saat ini. Pembayaran tidak dapat diproses.'}
+                    </div>
+                  )}
                 <div style={{ display: 'flex', gap: '10px' }}>
                    <button onClick={() => setCartStatus('shipping')} disabled={isCheckingOut} style={{ flex: 1, padding: '14px', borderRadius: '12px', border: '1px solid #ddd', background: 'none' }}>{t('market_checkout_btn_back')}</button>
-                   <button onClick={confirmOrder} disabled={isCheckingOut} className="btn btn-primary" style={{ flex: 2, padding: '14px', opacity: isCheckingOut ? 0.6 : 1 }}>
+                   <button
+                     onClick={confirmOrder}
+                     disabled={
+                       isCheckingOut ||
+                       (!providerStatus?.providers?.doku?.available &&
+                         !providerStatus?.providers?.midtrans?.available &&
+                         !providerStatus?.providers?.duitku?.available &&
+                         !providerStatus?.providers?.paypal?.available)
+                     }
+                     className="btn btn-primary"
+                     style={{
+                       flex: 2,
+                       padding: '14px',
+                       opacity:
+                         isCheckingOut ||
+                         (!providerStatus?.providers?.doku?.available &&
+                           !providerStatus?.providers?.midtrans?.available &&
+                           !providerStatus?.providers?.duitku?.available &&
+                           !providerStatus?.providers?.paypal?.available)
+                           ? 0.6
+                           : 1
+                     }}
+                   >
                      {isCheckingOut ? 'Memproses...' : t('market_checkout_btn_pay')}
                    </button>
                 </div>
@@ -1747,6 +1793,11 @@ const MarketplacePage = () => {
                 >
                   {isLoadingRates ? 'Menghitung Ongkir...' : 'Hitung Ongkir Kurir (JNE / J&T / SiCepat)'}
                 </button>
+                {shippingRateError && (
+                  <div style={{ background: 'rgba(224,49,49,0.12)', border: '1px solid #e03131', color: '#ff8787', padding: '12px 14px', borderRadius: '12px', marginBottom: '16px', fontSize: '0.85rem' }}>
+                    <strong>Tarif kurir gagal dimuat:</strong> {shippingRateError} — Opsi <em>Ambil Sendiri (Hub Yayasan)</em> (Rp0) tetap tersedia, atau coba hitung ulang setelah layanan kurir siap.
+                  </div>
+                )}
                 {isLoadingRates ? (
                   <div style={{ textAlign: 'center', padding: '30px' }}>
                      <div className="spinner" style={{ margin: '0 auto 20px', width: '40px', height: '40px', border: '4px solid var(--bg-secondary)', borderTop: '4px solid var(--primary)', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
