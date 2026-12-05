@@ -113,6 +113,7 @@ const MarketplacePage = () => {
   const getCategoryTranslation = (cat) => {
     switch (cat) {
       case 'Material konstruksi':
+      case 'Material Konstruksi':
       case 'Construction Material':
       case 'market_cat_material':
         return t('market_cat_material');
@@ -190,6 +191,7 @@ const MarketplacePage = () => {
   };
   
   const [activeCategoryIndex, setActiveCategoryIndex] = useState(0);
+  const [productSearch, setProductSearch] = useState('');
   const activeCategory = categories[activeCategoryIndex];
   const [windowWidth, setWindowWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1200);
   const fileInputRef = useRef(null);
@@ -1149,7 +1151,19 @@ const MarketplacePage = () => {
 
 
 
-  const filteredProducts = activeCategoryIndex === 0 ? visibleProducts : visibleProducts.filter(p => getProductField(p, 'category') === activeCategory);
+  const filteredProducts = visibleProducts.filter((p) => {
+    const matchesCategory =
+      activeCategoryIndex === 0 || getProductField(p, 'category') === activeCategory;
+    const queryText = productSearch.trim().toLowerCase();
+    if (!queryText) return matchesCategory;
+    const name = String(getProductField(p, 'name') || '').toLowerCase();
+    const category = String(getProductField(p, 'category') || '').toLowerCase();
+    const vendor = String(p.vendor || '').toLowerCase();
+    return (
+      matchesCategory &&
+      (name.includes(queryText) || category.includes(queryText) || vendor.includes(queryText))
+    );
+  });
 
 
 
@@ -2309,6 +2323,44 @@ const MarketplacePage = () => {
           <div className="container">
             <div style={{ display: 'grid', gridTemplateColumns: windowWidth < 1200 ? '1fr' : '1fr 350px', gap: '40px' }}>
               <div>
+                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px', marginBottom: '24px' }}>
+                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                     {categories.map((cat, idx) => (
+                       <button
+                         key={cat}
+                         type="button"
+                         onClick={() => setActiveCategoryIndex(idx)}
+                         style={{
+                           padding: '8px 16px',
+                           borderRadius: '20px',
+                           border: activeCategoryIndex === idx ? '1px solid var(--primary)' : '1px solid var(--border-color)',
+                           background: activeCategoryIndex === idx ? 'var(--primary)' : 'var(--bg-card)',
+                           color: activeCategoryIndex === idx ? '#fff' : 'var(--text-main)',
+                           fontWeight: activeCategoryIndex === idx ? 'bold' : '500',
+                           fontSize: '0.85rem',
+                           cursor: 'pointer'
+                         }}
+                       >
+                         {cat}
+                       </button>
+                     ))}
+                   </div>
+                   <div style={{ position: 'relative', width: '100%', maxWidth: '280px' }}>
+                     <Search size={16} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                     <input
+                       type="text"
+                       placeholder="Cari produk bambu..."
+                       value={productSearch}
+                       onChange={(e) => setProductSearch(e.target.value)}
+                       style={{ width: '100%', padding: '10px 14px 10px 38px', borderRadius: '14px', border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-main)', outline: 'none', fontSize: '0.9rem' }}
+                     />
+                   </div>
+                 </div>
+                 {filteredProducts.length === 0 ? (
+                   <div style={{ padding: '40px 24px', textAlign: 'center', background: 'var(--bg-card)', borderRadius: '24px', border: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
+                     Belum ada produk yang sesuai dengan filter atau pencarian saat ini.
+                   </div>
+                 ) : (
                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '30px' }}>
                     {filteredProducts.map(product => {
                       const sInfo = getShopInfo(product.vendor);
@@ -2335,6 +2387,7 @@ const MarketplacePage = () => {
                       </div>
                     )})}
                  </div>
+                 )}
               </div>
 
               {/* SIDEBAR */}
