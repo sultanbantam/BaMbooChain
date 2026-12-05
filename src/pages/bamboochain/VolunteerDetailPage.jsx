@@ -86,7 +86,17 @@ const VolunteerDetailPage = () => {
         createdAt: new Date().toISOString()
       };
 
-      await addDoc(collection(db, "volunteer_applications"), appPayload);
+      const volRef = await addDoc(collection(db, "volunteer_applications"), appPayload);
+      if (user?.id || user?.uid) {
+        import('../../services/bamboonomic/bamboonomicService').then(({ submitBamboonomicEvent }) =>
+          submitBamboonomicEvent({
+            activityType: 'ACT16',
+            sourceModule: 'Volunteers',
+            sourceRecordId: volRef.id,
+            eventPayload: { hostId: Number(hostId), startDate, endDate }
+          })
+        ).catch(() => {});
+      }
 
       // Success response
       setIsSubmitted(true);

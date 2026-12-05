@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { ShoppingCart, Leaf, ShieldCheck, Truck, Package, ArrowRight, CheckCircle, Search, Info } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
+import { startEngineDokuCheckout } from '../../services/paymentEngineClient';
+import PaymentHistoryPanel from '../../components/PaymentHistoryPanel';
 
 const PreOrderPage = () => {
   const { isAuthenticated, openLoginModal } = useAuth();
@@ -9,70 +11,94 @@ const PreOrderPage = () => {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProduct, setSelectedProduct] = useState(null);
-  const [quantity, setQuantity] = useState(100);
+  const [quantity, setQuantity] = useState(1);
   const [poSubmitted, setPoSubmitted] = useState(false);
+  const [poLoading, setPoLoading] = useState(false);
+  const [poError, setPoError] = useState('');
 
   const products = [
     {
       id: 'PO-BBB-01',
-      title: 'Bibit Bambu Betung Super',
-      category: 'Pembibitan',
-      description: 'Bibit bambu betung kualitas super, siap tanam untuk perkebunan berskala besar. Garansi tumbuh 90%.',
-      minOrder: 500,
-      price: 15000,
-      unit: 'rumpun',
+      title: 'Bamboo Board',
+      category: 'Material',
+      description: 'Bamboo Board standar B2B kualitas konstruksi dan interior dengan perhitungan volume m³.',
+      minOrder: 1,
+      minOrderUnit: 'm3',
+      price: 10000000,
+      unit: 'm³',
+      checkoutEnabled: true,
+      isActive: true,
       icon: <Leaf size={40} color="#0ca678" />
     },
     {
       id: 'PO-BAK-02',
-      title: 'Bambu Awetan Konstruksi',
-      category: 'Material',
-      description: 'Bambu petung awetan standar ekspor. Diproses dengan boraks-boric acid. Tahan rayap dan hama hingga 25 tahun.',
-      minOrder: 100,
-      price: 120000,
-      unit: 'batang',
+      title: 'Bambu Laminasi',
+      category: 'Arsitektur',
+      description: 'Bambu Laminasi struktural standar B2B untuk proyek arsitektur dan konstruksi berbasis volume m³.',
+      minOrder: 1,
+      minOrderUnit: 'm3',
+      price: 20000000,
+      unit: 'm³',
+      checkoutEnabled: true,
+      isActive: true,
       icon: <ShieldCheck size={40} color="#f59f00" />
     },
     {
       id: 'PO-PBL-03',
-      title: 'Panel Bambu Laminasi (PBL)',
+      title: 'Produk B2B',
       category: 'Arsitektur',
-      description: 'Papan bambu press kualitas tinggi untuk lantai, dinding, atau furnitur. Dimensi standar 122x244 cm.',
-      minOrder: 50,
-      price: 850000,
-      unit: 'lembar',
+      description: 'Menunggu penetapan harga dan minimum order resmi.',
+      minOrder: null,
+      minOrderUnit: 'pending',
+      price: null,
+      unit: 'pending',
+      checkoutEnabled: false,
+      isActive: false,
       icon: <Package size={40} color="#3b82f6" />
     }
   ];
 
-  const filteredProducts = products.filter(p => 
-    p.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
-    p.category.toLowerCase().includes(searchQuery.toLowerCase())
+  const filteredProducts = products.filter(p =>
+    p.checkoutEnabled &&
+    p.isActive &&
+    (p.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    p.category.toLowerCase().includes(searchQuery.toLowerCase()))
   );
 
   const formatRupiah = (number) => {
     return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(number);
   };
 
-  const handleSubmitPO = (e) => {
+  const handleSubmitPO = async (e) => {
     e.preventDefault();
+    setPoError('');
     if (!isAuthenticated) {
       alert("Harap login terlebih dahulu untuk membuat Pre-Order.");
       openLoginModal();
       return;
     }
-    
+
     if (quantity < selectedProduct.minOrder) {
       alert(`Minimal pemesanan untuk produk ini adalah ${selectedProduct.minOrder} ${selectedProduct.unit}.`);
       return;
     }
 
-    setPoSubmitted(true);
-    setTimeout(() => {
-      setSelectedProduct(null);
-      setPoSubmitted(false);
-      setQuantity(100);
-    }, 5000);
+    try {
+      setPoLoading(true);
+      const { checkout } = await startEngineDokuCheckout({
+        sourceModule: 'b2b_preorder',
+        productId: selectedProduct.id,
+        sourceRecordId: selectedProduct.id,
+        quantity,
+        returnPath: '/bamboochain/pre-order'
+      });
+      setPoSubmitted(true);
+      window.location.assign(checkout.redirectUrl);
+    } catch (err) {
+      setPoError(err.message || 'Gagal memulai pembayaran DOKU untuk Pre-Order.');
+    } finally {
+      setPoLoading(false);
+    }
   };
 
   return (
@@ -194,8 +220,14 @@ const PreOrderPage = () => {
                     </div>
                   </div>
 
-                  <button type="submit" style={{ width: '100%', padding: '16px', background: 'var(--primary)', color: 'white', border: 'none', borderRadius: '16px', fontSize: '1.1rem', fontWeight: 'bold', cursor: 'pointer', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '10px', marginTop: '10px', boxShadow: '0 10px 20px rgba(12, 166, 120, 0.2)' }}>
-                    Ajukan Purchase Order <ArrowRight size={20} />
+                  {poError && (
+                    <div style={{ background: '#fff5f5', color: '#c92a2a', padding: '12px', borderRadius: '10px', fontSize: '0.85rem' }}>
+                      {poError}
+                    </div>
+                  )}
+
+                  <button type="submit" disabled={poLoading} style={{ width: '100%', padding: '16px', background: 'var(--primary)', color: 'white', border: 'none', borderRadius: '16px', fontSize: '1.1rem', fontWeight: 'bold', cursor: poLoading ? 'not-allowed' : 'pointer', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '10px', marginTop: '10px', boxShadow: '0 10px 20px rgba(12, 166, 120, 0.2)' }}>
+                    {poLoading ? 'Menyiapkan DOKU Checkout...' : 'Bayar Pre-Order via DOKU'} <ArrowRight size={20} />
                   </button>
                 </form>
               ) : (
@@ -209,6 +241,7 @@ const PreOrderPage = () => {
           </div>
 
         </div>
+        <PaymentHistoryPanel sourceModule="b2b_preorder" title="Riwayat Pembayaran B2B Pre-Order" />
       </div>
     </div>
   );

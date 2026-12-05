@@ -497,7 +497,24 @@ const WalletDashboardTab = ({ initialModal, setInitialModal }) => {
       )}
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '24px', flexWrap: 'wrap', gap: '12px' }}>
-        <h2 style={{ fontSize: isMobile ? '1.5rem' : '2rem', fontWeight: '900', color: 'var(--text-main)', margin: 0 }}>Wallet Dashboard</h2>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+          <h2 style={{ fontSize: isMobile ? '1.5rem' : '2rem', fontWeight: '900', color: 'var(--text-main)', margin: 0 }}>Wallet Dashboard</h2>
+          <a
+            href="#/bamboonomic"
+            style={{
+              background: 'rgba(16, 185, 129, 0.14)',
+              color: '#047857',
+              padding: '6px 14px',
+              borderRadius: '14px',
+              fontSize: '0.8rem',
+              fontWeight: '800',
+              textDecoration: 'none',
+              border: '1px solid #10b981'
+            }}
+          >
+            🌿 Bamboonomic Reward Engine ➔
+          </a>
+        </div>
         {calculateLockedBalance && calculateLockedBalance(user) > 0 && (
           <div style={{ background: '#fff4e6', color: '#e8590c', padding: '6px 12px', borderRadius: '20px', fontSize: '0.8rem', fontWeight: 'bold', border: '1px solid #ffd8a8', display: 'flex', alignItems: 'center', gap: '6px' }}>
             <Lock size={14} /> Ada Saldo Airdrop Terkunci

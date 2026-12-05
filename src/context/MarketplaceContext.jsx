@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { db } from '../firebase/config';
+import { getIdTokenResult, onIdTokenChanged } from 'firebase/auth';
+import { auth, db } from '../firebase/config';
 import { useAuth } from './AuthContext';
+import { subscribeMarketplaceOrdersWithClaims } from '../utils/marketplaceOrderAuth';
 import { 
   collection, 
   addDoc, 
@@ -12,8 +14,37 @@ import {
   where, 
   orderBy,
   serverTimestamp,
-  setDoc
+  setDoc,
+  arrayUnion
 } from 'firebase/firestore';
+import { callServerAiChat } from '../services/aiClient';
+
+const detectNeedsHumanAdmin = (text = '') =>
+  /\b(nego|negosiasi|diskon|komplain|retur|refund|kontrak|faktur|invoice|b2b|kerjasama|wa|whatsapp)\b/i.test(String(text));
+
+const buildDeterministicMarketplaceReply = ({ product, productName, messageText }) => {
+  const name = product?.name || productName || 'Produk BaMbooChain';
+  const priceText = product?.priceIdr
+    ? `Rp ${Number(product.priceIdr).toLocaleString('id-ID')}`
+    : 'mengikuti katalog resmi';
+  const stockText = product?.stock != null ? `${product.stock} ${product?.unit || 'unit'}` : 'tersedia sesuai ketersediaan hub';
+  const minOrderText = product?.minOrder ? `${product.minOrder} ${product?.unit || 'unit'}` : '1 unit';
+  const lower = String(messageText || '').toLowerCase();
+
+  if (/minimal|min\s*order|ecer|satuan/.test(lower)) {
+    return `Untuk ${name}, minimal pemesanan saat ini ${minOrderText} dengan harga ${priceText} per ${product?.unit || 'unit'} (stok: ${stockText}). Anda dapat langsung klik Tambah ke Keranjang untuk lanjut memilih pengiriman.`;
+  }
+  if (/kirim|ongkir|kurir|paket|ekspedisi|ambil/.test(lower)) {
+    return `Pengiriman ${name} mendukung Ambil Sendiri (Hub Yayasan) maupun ekspedisi pihak ketiga (JNE, J&T, SiCepat / Biteship). Ongkos kirim dihitung otomatis pada tahap Pengiriman setelah mengisi alamat & kode pos.`;
+  }
+  if (/bayar|pembayaran|transfer|doku|midtrans|qris|va|bmc/.test(lower)) {
+    return `Pembayaran tersedia melalui DOKU Checkout / Transfer Bank (sesuai kanal aktif) serta BMC Token / bambuPAY. Silakan lanjut dari Keranjang ke Pengiriman lalu Pembayaran.`;
+  }
+  if (detectNeedsHumanAdmin(lower)) {
+    return `Terima kasih atas pesan Anda terkait ${name} (${priceText}, stok: ${stockText}). Pertanyaan Anda telah kami teruskan ke Admin Yayasan (admin_yayasan) untuk tindak lanjut langsung.`;
+  }
+  return `Terima kasih telah menghubungi Admin Yayasan terkait ${name}. Harga: ${priceText}, stok: ${stockText}, minimal order: ${minOrderText}. Silakan lanjutkan pemesanan lewat keranjang atau tulis pertanyaan spesifik Anda di sini.`;
+};
 
 const MarketplaceContext = createContext();
 
@@ -24,6 +55,7 @@ export const MarketplaceProvider = ({ children }) => {
   const [products, setProducts] = useState([]);
   const [shops, setShops] = useState([]);
   const [orders, setOrders] = useState([]);
+  const [ordersError, setOrdersError] = useState(null);
   const [chats, setChats] = useState([]);
   const [cart, setCart] = useState(() => {
     const saved = localStorage.getItem('yayasan_cart');
@@ -57,31 +89,22 @@ export const MarketplaceProvider = ({ children }) => {
     return () => unsubscribe();
   }, []);
 
-  // Firestore Sync: Orders (User sees theirs, Admin sees all)
+  // Firestore Sync: Orders (Authorized strictly via verified Firebase ID token claims)
   useEffect(() => {
-    if (!db || !user) {
-      setOrders([]);
-      return;
-    }
-
-    const isAdmin = 
-      user.username === 'admin_yayasan' || 
-      user.username === 'sultanbantam' || 
-      user.role === 'admin_yayasan' || 
-      user.role === 'admin' || 
-      user.isAdmin === true || 
-      user.email === 'sultanbantam@gmail.com';
-
-    const q = isAdmin 
-      ? query(collection(db, "marketplace_orders"), orderBy("createdAt", "desc"))
-      : query(collection(db, "marketplace_orders"), where("userId", "==", user.id), orderBy("createdAt", "desc"));
-
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const ords = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
-      setOrders(ords);
-    }, (err) => console.error("Orders Sync Error:", err));
-    return () => unsubscribe();
-  }, [user]);
+    return subscribeMarketplaceOrdersWithClaims({
+      auth,
+      db,
+      collection,
+      query,
+      where,
+      orderBy,
+      onSnapshot,
+      getIdTokenResultFn: getIdTokenResult,
+      onIdTokenChangedFn: onIdTokenChanged,
+      onOrders: setOrders,
+      onError: setOrdersError
+    });
+  }, []);
 
   // Firestore Sync: Chats
   useEffect(() => {
@@ -152,7 +175,7 @@ export const MarketplaceProvider = ({ children }) => {
       console.warn('[MarketplaceContext] Microservice offline or error. Falling back to direct Firestore write:', err);
       try {
         const docRef = await addDoc(collection(db, "marketplace_products"), firestoreData);
-        return { id: docRef.id, ...firestoreData };
+        return { ...firestoreData, id: docRef.id };
       } catch (firestoreErr) {
         console.error('[MarketplaceContext] Direct Firestore fallback write failed:', firestoreErr);
         return null;
@@ -203,6 +226,16 @@ export const MarketplaceProvider = ({ children }) => {
           console.warn('[MarketplaceContext] Failed to write fallback order to Firestore:', dbErr);
         }
         setCart([]); // Clear cart after success
+        if (userId) {
+          import('../services/bamboonomic/bamboonomicService').then(({ submitBamboonomicEvent }) =>
+            submitBamboonomicEvent({
+              activityType: 'ACT09',
+              sourceModule: 'Marketplace',
+              sourceRecordId: savedOrder.id,
+              eventPayload: { totalAmount: firestoreData.totalAmount }
+            })
+          ).catch(() => {});
+        }
         return savedOrder;
       }
       throw new Error('Microservice returned non-OK status');
@@ -211,6 +244,16 @@ export const MarketplaceProvider = ({ children }) => {
       try {
         const docRef = await addDoc(collection(db, "marketplace_orders"), firestoreData);
         setCart([]); // Clear cart after success
+        if (userId) {
+          import('../services/bamboonomic/bamboonomicService').then(({ submitBamboonomicEvent }) =>
+            submitBamboonomicEvent({
+              activityType: 'ACT09',
+              sourceModule: 'Marketplace',
+              sourceRecordId: docRef.id,
+              eventPayload: { totalAmount: firestoreData.totalAmount }
+            })
+          ).catch(() => {});
+        }
         return { id: docRef.id, ...firestoreData };
       } catch (firestoreErr) {
         console.error('[MarketplaceContext] Direct Firestore fallback order write failed:', firestoreErr);
@@ -352,10 +395,76 @@ export const MarketplaceProvider = ({ children }) => {
     ));
   };
 
+  const markChatRead = async (chatId, role = 'user') => {
+    if (!db || !chatId) return;
+    try {
+      const chatRef = doc(db, "marketplace_chats", chatId);
+      const patch = role === 'vendor'
+        ? { unreadByAdmin: 0 }
+        : { unreadByBuyer: 0 };
+      await updateDoc(chatRef, patch);
+    } catch {
+      // Ignore if chat is new or not yet persisted
+    }
+  };
+
+  const triggerAdminAutoReply = async ({ chatRef, product, productName, messageText, needsHuman }) => {
+    let replyText = '';
+    try {
+      const productContext = [
+        `Produk: ${product?.name || productName || 'Produk BaMbooChain'}`,
+        `Harga: ${product?.priceIdr ? `Rp ${Number(product.priceIdr).toLocaleString('id-ID')}` : 'Lihat katalog'}`,
+        `Stok: ${product?.stock != null ? product.stock : 'Tersedia sesuai katalog'}`,
+        `Minimal Order: ${product?.minOrder || 1} ${product?.unit || 'unit'}`,
+        product?.description ? `Deskripsi: ${String(product.description).slice(0, 400)}` : ''
+      ].filter(Boolean).join('\n');
+
+      const aiRes = await callServerAiChat({
+        feature: 'marketplace_cs',
+        messages: [
+          {
+            role: 'user',
+            content: `Data Produk:\n${productContext}\n\nPertanyaan Pembeli:\n${messageText}`
+          }
+        ]
+      });
+      replyText = String(aiRes?.reply || aiRes?.text || aiRes?.content || '').trim();
+    } catch {
+      // Fall back cleanly to deterministic product-grounded response
+    }
+
+    if (!replyText) {
+      replyText = buildDeterministicMarketplaceReply({ product, productName, messageText });
+    }
+
+    const autoMessage = {
+      id: Date.now() + 1,
+      text: replyText,
+      sender: 'vendor',
+      isAutoReply: true,
+      senderName: 'Admin Yayasan (Auto)',
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      timestamp: Date.now() + 1
+    };
+
+    try {
+      await updateDoc(chatRef, {
+        messages: arrayUnion(autoMessage),
+        lastSender: 'vendor',
+        lastMessageText: replyText.slice(0, 140),
+        unreadByBuyer: 1,
+        needsHumanAdmin: needsHuman,
+        updatedAt: serverTimestamp()
+      });
+    } catch (err) {
+      console.warn('Auto-reply update failed:', err);
+    }
+  };
+
   const sendMessage = async (chatId, productId, productName, vendor, messageText, isVendor) => {
     try {
       const chatRef = doc(db, "marketplace_chats", chatId);
-      // Construct message object
+      const needsHuman = !isVendor && detectNeedsHumanAdmin(messageText);
       const newMessage = {
         id: Date.now(),
         text: messageText,
@@ -365,15 +474,20 @@ export const MarketplaceProvider = ({ children }) => {
       };
 
       const existingChat = chats.find(c => c.id === chatId);
-      
+      const matchedProduct = products.find(p => p.id === productId);
+      const targetVendor = vendor || existingChat?.vendor || 'admin_yayasan';
+
       if (existingChat) {
-        // Update existing chat
         await updateDoc(chatRef, {
           messages: [...existingChat.messages, newMessage],
+          lastSender: isVendor ? 'vendor' : 'user',
+          lastMessageText: String(messageText).slice(0, 140),
+          unreadByAdmin: isVendor ? 0 : (Number(existingChat.unreadByAdmin || 0) + 1),
+          unreadByBuyer: isVendor ? (Number(existingChat.unreadByBuyer || 0) + 1) : 0,
+          needsHumanAdmin: isVendor ? false : (Boolean(existingChat.needsHumanAdmin) || needsHuman),
           updatedAt: serverTimestamp()
         });
       } else {
-        // Create new chat
         const greetingMessage = {
           id: Date.now() - 1,
           text: `Halo! Ada yang bisa kami bantu terkait produk ${productName}?`,
@@ -386,15 +500,29 @@ export const MarketplaceProvider = ({ children }) => {
         const docData = {
           productId: productId || 'unknown',
           productName: productName || 'Produk',
-          vendor: vendor || 'admin_yayasan',
+          vendor: targetVendor,
           buyerId: user.id,
           buyerName: user.username,
           messages: initialMessages,
+          lastSender: isVendor ? 'vendor' : 'user',
+          lastMessageText: String(messageText).slice(0, 140),
+          unreadByAdmin: isVendor ? 0 : 1,
+          unreadByBuyer: isVendor ? 1 : 0,
+          needsHumanAdmin: needsHuman,
           updatedAt: serverTimestamp(),
           createdAt: serverTimestamp()
         };
-        // Need to use setDoc to specify exact chatId
         await setDoc(chatRef, docData);
+      }
+
+      if (!isVendor && (targetVendor === 'admin_yayasan' || /yayasan/i.test(targetVendor))) {
+        triggerAdminAutoReply({
+          chatRef,
+          product: matchedProduct,
+          productName,
+          messageText,
+          needsHuman
+        });
       }
       return true;
     } catch (err) {
@@ -405,9 +533,9 @@ export const MarketplaceProvider = ({ children }) => {
 
   return (
     <MarketplaceContext.Provider value={{
-      products, shops, orders, cart, chats,
+      products, shops, orders, ordersError, cart, chats,
       addProduct, updateProduct, deleteProduct, createOrder, updateOrderStatus,
-      addToCart, removeFromCart, updateCartQty, setCart, sendMessage,
+      addToCart, removeFromCart, updateCartQty, setCart, sendMessage, markChatRead,
       createShop, updateShop
     }}>
       {children}

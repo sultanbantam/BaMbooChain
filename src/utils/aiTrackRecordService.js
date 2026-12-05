@@ -112,35 +112,18 @@ export const fetchTrackRecordGroq = async (partner) => {
   return JSON.parse(content);
 };
 
-export const fetchTrackRecordOpenAI = async (partner) => {
-  const apiKey = import.meta.env.VITE_OPENAI_API_KEY;
-  if (!apiKey) throw new Error("API Key OpenAI tidak ditemukan di konfigurasi.");
+import { callServerAiChat } from '../services/aiClient';
 
+export const fetchTrackRecordOpenAI = async (partner) => {
   const searchContext = await fetchGoogleSearchContext(partner.name);
   const finalPrompt = buildUserPrompt(partner, searchContext);
 
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${apiKey}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      model: "gpt-4o", 
-      messages: [
-        { role: "system", content: SYSTEM_PROMPT },
-        { role: "user", content: finalPrompt }
-      ],
-      temperature: 0.1,
-      response_format: { type: "json_object" }
-    })
+  const res = await callServerAiChat({
+    feature: 'track_record',
+    messages: [
+      { role: 'user', content: finalPrompt }
+    ]
   });
 
-  if (!response.ok) {
-    throw new Error(`OpenAI API Error: ${response.statusText}`);
-  }
-
-  const data = await response.json();
-  const content = data.choices[0].message.content;
-  return JSON.parse(content);
+  return JSON.parse(res.content);
 };

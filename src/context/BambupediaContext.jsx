@@ -12,6 +12,7 @@ import {
   serverTimestamp 
 } from 'firebase/firestore';
 import { syncActivityToKnowledgeBase } from '../utils/knowledgeService';
+import { submitBamboonomicEvent } from '../services/bamboonomic/bamboonomicService';
 
 const BambupediaContext = createContext();
 
@@ -95,6 +96,13 @@ export const BambupediaProvider = ({ children }) => {
         summary: `Penanaman ${data.amount || 0} batang ${data.species || 'bambu'} di ${data.location || 'lokasi mitra'}. Catatan: ${data.notes || '-'}`,
         tags: 'tanam, tracker, budidaya',
         user
+      });
+      submitBamboonomicEvent({
+        activityType: 'ACT06',
+        sourceModule: 'BambupediaTracker',
+        sourceRecordId: docRef.id,
+        eventPayload: { action: 'planting', species: data.species || '', amount: Number(data.amount) || 0, location: data.location || '' },
+        evidenceRef: data.photoUrl || data.image || ''
       });
       return { id: docRef.id, ...newPlanting };
     } catch (err) {
@@ -261,6 +269,13 @@ export const BambupediaProvider = ({ children }) => {
         tags: 'taksonomi, ai, identifikasi, morfologi',
         user,
         isVerified: parseInt(String(data.confidence || '0'), 10) >= 85
+      });
+      submitBamboonomicEvent({
+        activityType: 'ACT05',
+        sourceModule: 'BambupediaTaxonomyAI',
+        sourceRecordId: docRef.id,
+        eventPayload: { species: data.species || '', confidence: data.confidence || '', lokasi: data.lokasi || data.location || '' },
+        evidenceRef: data.image || ''
       });
       return { id: docRef.id, ...newTax };
     } catch (err) {

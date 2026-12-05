@@ -6,10 +6,33 @@ import {
 import CibaraniNavHeader from '../../components/cibarani/CibaraniNavHeader';
 import { useCibaraniStore } from '../../services/cibarani/cibaraniStore';
 import SocialInteractions from '../../components/SocialInteractions';
+import { startEngineDokuCheckout } from '../../services/paymentEngineClient';
+import PaymentHistoryPanel from '../../components/PaymentHistoryPanel';
 
 const CibaraniProductsPage = () => {
   const { products } = useCibaraniStore();
   const [selectedCategory, setSelectedCategory] = useState('ALL');
+  const [payingProductId, setPayingProductId] = useState(null);
+  const [payError, setPayError] = useState('');
+
+  const handlePayDoku = async (product) => {
+    setPayError('');
+    try {
+      setPayingProductId(product.id);
+      const { checkout } = await startEngineDokuCheckout({
+        sourceModule: 'cibarani_products',
+        productId: product.id,
+        sourceRecordId: product.id,
+        quantity: 1,
+        returnPath: '/cibarani/products'
+      });
+      window.location.assign(checkout.redirectUrl);
+    } catch (err) {
+      setPayError(err.message || 'Gagal memulai pembayaran DOKU.');
+    } finally {
+      setPayingProductId(null);
+    }
+  };
 
   const categories = ['ALL', 'Hasil Hutan Non-Kayu', 'Pangan Alami', 'Pertanian Organik', 'Bahan Bangunan Alami'];
 
@@ -140,25 +163,47 @@ const CibaraniProductsPage = () => {
                   </div>
                 </div>
 
-                <button
-                  onClick={() => handleOrderWhatsApp(p)}
-                  style={{
-                    background: 'linear-gradient(135deg, #065f46 0%, #047857 100%)',
-                    color: '#ffffff',
-                    border: 'none',
-                    padding: '12px',
-                    borderRadius: '14px',
-                    fontWeight: '800',
-                    fontSize: '0.88rem',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '8px'
-                  }}
-                >
-                  <Phone size={16} /> Pesan Langsung via WhatsApp
-                </button>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <button
+                    onClick={() => handlePayDoku(p)}
+                    disabled={payingProductId === p.id}
+                    style={{
+                      background: 'linear-gradient(135deg, #065f46 0%, #047857 100%)',
+                      color: '#ffffff',
+                      border: 'none',
+                      padding: '12px',
+                      borderRadius: '14px',
+                      fontWeight: '800',
+                      fontSize: '0.88rem',
+                      cursor: payingProductId === p.id ? 'not-allowed' : 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '8px'
+                    }}
+                  >
+                    <ArrowRight size={16} /> {payingProductId === p.id ? 'Menyiapkan DOKU...' : 'Bayar via DOKU'}
+                  </button>
+                  <button
+                    onClick={() => handleOrderWhatsApp(p)}
+                    style={{
+                      background: 'transparent',
+                      color: '#047857',
+                      border: '1.5px solid #047857',
+                      padding: '10px',
+                      borderRadius: '14px',
+                      fontWeight: '700',
+                      fontSize: '0.82rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '8px'
+                    }}
+                  >
+                    <Phone size={15} /> Pesan via WhatsApp
+                  </button>
+                </div>
               </div>
 
               {/* SOCIAL INTERACTION PER PRODUCT */}
@@ -173,6 +218,12 @@ const CibaraniProductsPage = () => {
             </div>
           ))}
         </div>
+        {payError && (
+          <div style={{ marginTop: '16px', padding: '12px', borderRadius: '10px', background: '#fff5f5', color: '#c92a2a', fontSize: '0.85rem' }}>
+            {payError}
+          </div>
+        )}
+        <PaymentHistoryPanel sourceModule="cibarani_products" title="Riwayat Pembayaran Produk Cibarani" />
       </div>
     </div>
   );

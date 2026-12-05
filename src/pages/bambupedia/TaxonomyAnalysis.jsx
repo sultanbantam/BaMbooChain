@@ -7,6 +7,7 @@ import { storage } from '../../firebase/config';
 import { ref, uploadString, getDownloadURL } from 'firebase/storage';
 import BackButton from '../../components/BackButton';
 import { getVerifiedTaxonomyReferences } from '../../utils/knowledgeService';
+import { callServerAiChat } from '../../services/aiClient';
 
 const compressImage = (file, maxWidth = 800, maxHeight = 800, quality = 0.6) => {
   return new Promise((resolve) => {
@@ -109,12 +110,7 @@ const TaxonomyAnalysis = () => {
     setError(null);
     
     try {
-      const apiKey = import.meta.env.VITE_OPENAI_API_KEY;
-      if (!apiKey) {
-        throw new Error("OpenAI API Key tidak ditemukan. Pastikan Anda telah menambahkannya di file .env");
-      }
-
-      // Siapkan payload gambar langsung dari Base64 untuk dikirim ke OpenAI (sangat cepat, menghindari timeout Storage)
+      // Siapkan payload gambar langsung dari Base64 untuk dikirim ke proxy AI server-side
       const imagePayloads = [];
       const base64ImagesMap = {};
 
@@ -143,55 +139,26 @@ const TaxonomyAnalysis = () => {
         ? `\nACCUMULATED FIELD & KNOWLEDGE DATABASE REFERENCES (${references.length} relevant records out of ${totalDatabaseCount} total bamboo records):\n${references.map((r, i) => `${i + 1}. Species: ${r.species} | Location: ${r.lokasi || '-'} | Confidence: ${r.confidence} | Morphology Notes: ${r.details}`).join('\n')}\nUse these accumulated regional bamboo references to cross-check species distribution and morphological traits when appropriate.`
         : '';
 
-      const systemPrompt = `You are a highly expert Bamboo Taxonomist AI and Botanist, specialized in strictly identifying Indonesian and Southeast Asian bamboo species (e.g., Gigantochloa apus, Dendrocalamus asper, Bambusa maculata, Schizostachyum brachycladum).
-You MUST output ONLY a valid JSON object. DO NOT output markdown or explanations outside the JSON.
-Your task is to scientifically analyze the provided bamboo anatomy photos (culm sheaths, auricles, ligules, nodes, internodes, branching patterns, shoots/rebung, leaves) and the provided context data.
-Do NOT guess blindly. If the morphological features are unclear, reduce your confidence score. Pay close attention to:
-1. Culm sheath (pelepah buluh): presence of hairs (miang), color, shape of auricles and blades.
-2. Nodes and Internodes: prominent nodes, aerial roots, thickness, color, stripes.
-3. Shoots (rebung): color of hairs, sheath color.
+      const taxonomyContextPrompt = `Please scientifically analyze these bamboo anatomy photos.
+
 Context Data:
 - Perkiraan Diameter: ${contextData.diameter || 'Tidak disebutkan'}
 - Warna Dominan: ${contextData.warna || 'Tidak disebutkan'}
-- Lokasi Tumbuh: ${contextData.lokasi || 'Tidak disebutkan'}${ragReferenceBlock}
+- Lokasi Tumbuh: ${contextData.lokasi || 'Tidak disebutkan'}${ragReferenceBlock}`;
 
-Your output MUST be a JSON object with EXACTLY these keys:
-'species' (string: botanical name, e.g., 'Dendrocalamus asper'),
-'confidence' (string: e.g., '98%'),
-'age' (string: estimated age based on culm appearance, e.g., '3-4 Tahun'),
-'health' (number: 0-100, based on visible defects or diseases),
-'status' (string: e.g., 'Sangat Sehat', 'Terserang Penyakit', 'Kering'),
-'details' (string: highly detailed botanical explanation of the morphological features observed in the photos that led to this conclusion),
-'recommendation' (string: expert advice for cultivation or preservation based on health status),
-'alternative_species' (string: other highly probable species if ambiguous).`;
-
-      const response = await fetch("https://api.openai.com/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${apiKey}`
-        },
-        body: JSON.stringify({
-          model: "gpt-4o",
-          response_format: { type: "json_object" },
-          messages: [
-            { role: "system", content: systemPrompt },
-            {
-              role: "user",
-              content: [
-                { type: "text", text: "Please scientifically analyze these bamboo anatomy photos." },
-                ...imagePayloads
-              ]
-            }
-          ],
-          max_tokens: 600
-        })
+      const data = await callServerAiChat({
+        feature: 'taxonomy',
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: taxonomyContextPrompt },
+              ...imagePayloads
+            ]
+          }
+        ]
       });
-
-      if (!response.ok) throw new Error("Gagal menghubungi server AI (OpenAI API).");
-
-      const data = await response.json();
-      let aiResponseText = data.choices[0].message.content.trim();
+      let aiResponseText = String(data.content || '').trim();
       
       const jsonMatch = aiResponseText.match(/\{[\s\S]*\}/);
       if (jsonMatch) aiResponseText = jsonMatch[0];

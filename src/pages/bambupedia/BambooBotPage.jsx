@@ -3,6 +3,7 @@ import { Bot, Send, Database, Sparkles, FileText, RefreshCw } from 'lucide-react
 import BackButton from '../../components/BackButton';
 import { composeRagAnswer, getApprovedKnowledgeItems, getEcosystemLiveContext, searchKnowledge } from '../../utils/knowledgeService';
 import { useLanguage } from '../../context/LanguageContext';
+import { callServerAiChat } from '../../services/aiClient';
 
 const starterPrompts = [
   'Apa sumber terverifikasi tentang bambu petung?',
@@ -62,84 +63,62 @@ const BambooBotPage = () => {
 
     const results = await searchKnowledge(items, cleanQuestion, 5);
     const groqApiKey = import.meta.env.VITE_GROQ_API_KEY;
-    const openaiApiKey = import.meta.env.VITE_OPENAI_API_KEY;
-
-    let apiKey = openaiApiKey;
-    
-    // 🛡️ --- INTEGRASI AI SHIELD (VPS CONTABO) ---
-    // Ganti endpoint ke IP server Anda untuk mengharuskan prompt melewati filter keamanan (PII & Prompt Injection).
-    let endpoint = 'https://api.openai.com/v1/chat/completions'; // 🛡️ Standalone AI
-    
-    let model = 'gpt-4o-mini';
-
-    const isOpenAiActive = (openaiApiKey && openaiApiKey !== 'PASTE_OPENAI_KEY_DISINI') || (groqApiKey && groqApiKey.startsWith('sk-'));
     const isGroqActive = groqApiKey && groqApiKey !== 'PASTE_GROQ_KEY_DISINI' && !groqApiKey.startsWith('sk-');
-
-    if (isOpenAiActive) {
-      if (groqApiKey && groqApiKey.startsWith('sk-')) {
-        apiKey = groqApiKey;
-      }
-    } else if (isGroqActive) {
-      apiKey = groqApiKey;
-      endpoint = 'https://api.groq.com/openai/v1/chat/completions';
-      model = 'llama-3.3-70b-versatile';
-    } else {
-      apiKey = null;
-    }
 
     let finalAnswer = '';
     let confidence = 'rendah';
 
-    if (apiKey) {
-      try {
-        const contextText = results.length > 0 
-          ? results.map(({ item, snippet }, idx) => {
-              const authorInfo = [item.author, item.year].filter(Boolean).join(', ');
-              return `[Konteks ${idx + 1}] Sumber: "${item.title}" ${authorInfo ? `(${authorInfo})` : ''}\nIsi Dokumen: ${snippet}\n`;
-            }).join('\n')
-          : 'Belum ada sumber terverifikasi di Knowledge Library lokal terkait pertanyaan ini.';
+    try {
+      const contextText = results.length > 0 
+        ? results.map(({ item, snippet }, idx) => {
+            const authorInfo = [item.author, item.year].filter(Boolean).join(', ');
+            return `[Konteks ${idx + 1}] Sumber: "${item.title}" ${authorInfo ? `(${authorInfo})` : ''}\nIsi Dokumen: ${snippet}\n`;
+          }).join('\n')
+        : 'Belum ada sumber terverifikasi di Knowledge Library lokal terkait pertanyaan ini.';
 
-        const response = await fetch(endpoint, {
+      const llmMessages = [
+        {
+          role: 'system',
+          content: language === 'id' 
+            ? `Anda adalah BambuBot RAG, asisten kecerdasan buatan terverifikasi untuk Yayasan Sabumi Nusantara Jaya. Tugas Anda adalah menjawab pertanyaan pengguna secara ringkas, profesional, dan akurat dalam Bahasa Indonesia.\n\nINFORMASI SISTEM BAMBOOCHAIN (WAJIB DIKETAHUI):\nBaMbooChain (BMC) adalah ekosistem bambu digital terintegrasi berbasis Web3 dan IoT di bawah naungan Yayasan Sabumi Nusantara Jaya. Token Utama: BMC (Bamboo Coin), digunakan untuk transaksi, reward, donasi proyek bambu, dan tata kelola DAO.\nFitur utama di bamboochain.id:\n1. Token & Wallet: Dompet untuk token BMC, transaksi on-chain, dan staking.\n2. Academy: Pusat publikasi Whitepaper BMC, pedoman konstruksi, Ebook premium.\n3. Bambupedia: Ensiklopedia bambu dengan BambuBot RAG dan AI Scanner Taksonomi.\n4. Proyek: Crowdfunding on-chain transparan (misal: Hutan Adat Kasepuhan Cibarani, Taman Daun Lembata) didanai dengan BMC.\n5. Marketplace: E-commerce produk bambu (laminasi, kerajinan) menggunakan BMC/Rupiah.\n6. Event & Komunitas: Modul relawan untuk acara penanaman dan edukasi.\n7. Data & Alat (IoT): Pantauan sensor cuaca, kelembapan tanah, dan serapan karbon real-time.\n8. KYC/Keanggotaan: Verifikasi relawan dan validator data.\n\nAturan penting:\n1. Gunakan "INFORMASI SISTEM BAMBOOCHAIN" dan "Konteks Sumber Lokal" sebagai landasan utama jawaban Anda.\n2. PENTING (ANTI-HALUSINASI): Jika pertanyaan menyangkut Jadwal Acara, Narasumber Event, Data Internal, atau Detail Fitur Yayasan, dan informasinya TIDAK ADA di Konteks Sumber Lokal, Anda DILARANG KERAS menebak. Wajib jawab: "Mohon maaf, informasi tersebut belum tersedia di database kami."\n3. Pengetahuan global LLM Anda (seperti data SNI dari BSN, standar internasional, botani bambu) HANYA BOLEH digunakan jika pengguna bertanya tentang pengetahuan umum bambu yang tidak ada hubungannya dengan acara/internal yayasan.\n4. Cantumkan rujukan secara eksplisit dalam kurung siku jika memakai konteks sumber lokal.\n5. Jawab dengan gaya bahasa ilmiah, edukatif, dan ramah.`
+            : `You are BambuBot RAG, a verified AI assistant for Sabumi Nusantara Jaya Foundation. Your task is to answer user questions concisely, professionally, and accurately in ${language === 'jp' ? 'Japanese' : 'English'}.\n\nBAMBOOCHAIN SYSTEM INFORMATION (MUST KNOW):\nBaMbooChain (BMC) is an integrated digital bamboo ecosystem based on Web3 and IoT. Main Token: BMC (Bamboo Coin), used for transactions, rewards, project donations, and DAO governance. Features on bamboochain.id include Token & Wallet, Academy (Whitepapers, Ebooks), Bambupedia (AI RAG & Scanner), Projects (on-chain crowdfunding for Cibarani & Lembata), Marketplace, Event Organizer, IoT Data & Tools, and KYC Membership.\n\nImportant rules:\n1. Use the "SYSTEM INFORMATION" and "Local Source Context" as your primary foundation.\n2. IMPORTANT (ANTI-HALLUCINATION): For queries regarding Events, Speakers, Internal Data, or Foundation Features, if the info is NOT in Local Source Context, DO NOT GUESS. You must answer: "Sorry, this information is not yet available in our database."\n3. Your global LLM knowledge (e.g. SNI standards, international standards, botany) can ONLY be used for general bamboo science questions unrelated to internal events.\n4. Include references in square brackets if using local source context.\n5. Answer in a scientific, educational, and friendly tone.`
+        },
+        {
+          role: 'user',
+          content: language === 'id'
+            ? `Konteks Sumber Lokal:\n${contextText}\n\nPertanyaan: ${cleanQuestion}\n\nBerikan jawaban terlengkap Anda:`
+            : `Local Source Context:\n${contextText}\n\nQuestion: ${cleanQuestion}\n\nProvide your most comprehensive answer:`
+        }
+      ];
+
+      if (isGroqActive) {
+        const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey}`
+            'Authorization': `Bearer ${groqApiKey}`
           },
           body: JSON.stringify({
-            model: model,
-            messages: [
-              {
-                role: 'system',
-                content: language === 'id' 
-                  ? `Anda adalah BambuBot RAG, asisten kecerdasan buatan terverifikasi untuk Yayasan Sabumi Nusantara Jaya. Tugas Anda adalah menjawab pertanyaan pengguna secara ringkas, profesional, dan akurat dalam Bahasa Indonesia.\n\nINFORMASI SISTEM BAMBOOCHAIN (WAJIB DIKETAHUI):\nBaMbooChain (BMC) adalah ekosistem bambu digital terintegrasi berbasis Web3 dan IoT di bawah naungan Yayasan Sabumi Nusantara Jaya. Token Utama: BMC (Bamboo Coin), digunakan untuk transaksi, reward, donasi proyek bambu, dan tata kelola DAO.\nFitur utama di bamboochain.id:\n1. Token & Wallet: Dompet untuk token BMC, transaksi on-chain, dan staking.\n2. Academy: Pusat publikasi Whitepaper BMC, pedoman konstruksi, Ebook premium.\n3. Bambupedia: Ensiklopedia bambu dengan BambuBot RAG dan AI Scanner Taksonomi.\n4. Proyek: Crowdfunding on-chain transparan (misal: Hutan Adat Kasepuhan Cibarani, Taman Daun Lembata) didanai dengan BMC.\n5. Marketplace: E-commerce produk bambu (laminasi, kerajinan) menggunakan BMC/Rupiah.\n6. Event & Komunitas: Modul relawan untuk acara penanaman dan edukasi.\n7. Data & Alat (IoT): Pantauan sensor cuaca, kelembapan tanah, dan serapan karbon real-time.\n8. KYC/Keanggotaan: Verifikasi relawan dan validator data.\n\nAturan penting:\n1. Gunakan "INFORMASI SISTEM BAMBOOCHAIN" dan "Konteks Sumber Lokal" sebagai landasan utama jawaban Anda.\n2. PENTING (ANTI-HALUSINASI): Jika pertanyaan menyangkut Jadwal Acara, Narasumber Event, Data Internal, atau Detail Fitur Yayasan, dan informasinya TIDAK ADA di Konteks Sumber Lokal, Anda DILARANG KERAS menebak. Wajib jawab: "Mohon maaf, informasi tersebut belum tersedia di database kami."\n3. Pengetahuan global LLM Anda (seperti data SNI dari BSN, standar internasional, botani bambu) HANYA BOLEH digunakan jika pengguna bertanya tentang pengetahuan umum bambu yang tidak ada hubungannya dengan acara/internal yayasan.\n4. Cantumkan rujukan secara eksplisit dalam kurung siku jika memakai konteks sumber lokal.\n5. Jawab dengan gaya bahasa ilmiah, edukatif, dan ramah.`
-                  : `You are BambuBot RAG, a verified AI assistant for Sabumi Nusantara Jaya Foundation. Your task is to answer user questions concisely, professionally, and accurately in ${language === 'jp' ? 'Japanese' : 'English'}.\n\nBAMBOOCHAIN SYSTEM INFORMATION (MUST KNOW):\nBaMbooChain (BMC) is an integrated digital bamboo ecosystem based on Web3 and IoT. Main Token: BMC (Bamboo Coin), used for transactions, rewards, project donations, and DAO governance. Features on bamboochain.id include Token & Wallet, Academy (Whitepapers, Ebooks), Bambupedia (AI RAG & Scanner), Projects (on-chain crowdfunding for Cibarani & Lembata), Marketplace, Event Organizer, IoT Data & Tools, and KYC Membership.\n\nImportant rules:\n1. Use the "SYSTEM INFORMATION" and "Local Source Context" as your primary foundation.\n2. IMPORTANT (ANTI-HALLUCINATION): For queries regarding Events, Speakers, Internal Data, or Foundation Features, if the info is NOT in Local Source Context, DO NOT GUESS. You must answer: "Sorry, this information is not yet available in our database."\n3. Your global LLM knowledge (e.g. SNI standards, international standards, botany) can ONLY be used for general bamboo science questions unrelated to internal events.\n4. Include references in square brackets if using local source context.\n5. Answer in a scientific, educational, and friendly tone.`
-              },
-              {
-                role: 'user',
-                content: language === 'id'
-                  ? `Konteks Sumber Lokal:\n${contextText}\n\nPertanyaan: ${cleanQuestion}\n\nBerikan jawaban terlengkap Anda:`
-                  : `Local Source Context:\n${contextText}\n\nQuestion: ${cleanQuestion}\n\nProvide your most comprehensive answer:`
-              }
-            ],
+            model: 'llama-3.3-70b-versatile',
+            messages: llmMessages,
             temperature: 0.3,
             max_tokens: 1000
           })
         });
-
-        if (response.ok) {
-          const data = await response.json();
-          finalAnswer = data.choices[0].message.content;
-          confidence = results.length > 0 && results[0].score >= 8 ? 'tinggi' : 'sedang (Hybrid Global)';
-        } else {
-          throw new Error(`API returned status ${response.status}`);
-        }
-      } catch (err) {
-        console.warn('[BambuBot] Groq/OpenAI LLM API failed. Falling back to static lexical answer:', err);
-        const fallbackResponse = composeRagAnswer(cleanQuestion, results);
-        finalAnswer = fallbackResponse.answer;
-        confidence = fallbackResponse.confidence;
+        if (!response.ok) throw new Error(`API returned status ${response.status}`);
+        const data = await response.json();
+        finalAnswer = data.choices[0].message.content;
+      } else {
+        const data = await callServerAiChat({
+          feature: 'bambubot',
+          messages: llmMessages.filter((m) => m.role !== 'system'),
+          options: { language }
+        });
+        finalAnswer = data.content;
       }
-    } else {
+      confidence = results.length > 0 && results[0].score >= 8 ? 'tinggi' : 'sedang (Hybrid Global)';
+    } catch (err) {
+      console.warn('[BambuBot] AI proxy failed. Falling back to static lexical answer:', err?.message || err);
       const fallbackResponse = composeRagAnswer(cleanQuestion, results);
       finalAnswer = fallbackResponse.answer;
       confidence = fallbackResponse.confidence;

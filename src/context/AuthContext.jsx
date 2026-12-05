@@ -16,6 +16,16 @@ import {
 } from "firebase/auth";
 import { Capacitor } from '@capacitor/core';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
+import {
+  serverApproveValidation,
+  serverClaimLoginReferrals,
+  serverCompleteDailyMission,
+  serverDailyCheckin,
+  serverGiftBmc,
+  serverSpendBmc,
+  serverStakeBmc,
+  submitBamboonomicEvent
+} from '../services/bamboonomic/bamboonomicService';
 import { 
   doc, 
   setDoc, 
@@ -310,78 +320,36 @@ export const AuthProvider = ({ children }) => {
         const userData = await ensureFirebaseUserProfile(firebaseUser);
         console.log("Firestore data ready for user:", userData.username);
           
-          // --- AUTO CLAIM REFERRAL REWARDS (Hybrid System) ---
-          try {
-            let newClaimedIds = [];
-            let totalBonus = 0;
-            let newTxList = [];
-            const claimedReferrals = userData.claimedReferrals || [];
-
-            // 1. Try Firebase Query
-            try {
-              const usersRef = collection(db, "users");
-              const qRef = query(usersRef, where("referredBy", "==", userData.username.toLowerCase()));
-              const refSnap = await getDocs(qRef);
-              refSnap.forEach(docSnap => {
-                const referredUser = docSnap.data();
-                if (!claimedReferrals.includes(referredUser.id)) {
-                  newClaimedIds.push(referredUser.id);
-                  totalBonus += 0.5;
-                  newTxList.push({
-                    id: 'tx_ref_' + Math.random().toString(36).substr(2, 9),
-                    type: 'Earn',
-                    amount: '+0.5',
-                    date: new Date().toISOString().split('T')[0],
-                    status: 'Selesai',
-                    description: `Bonus Referral (Mendaftar: ${referredUser.username})`
-                  });
-                }
-              });
-            } catch {
-               console.warn("Firebase referral query blocked. Falling back to local demo storage.");
-            }
-
-            // 2. Try LocalStorage Fallback (For Demo Presentation)
-            const demoPending = JSON.parse(localStorage.getItem('demo_pending_referrals') || '{}');
-            const myDemoPending = demoPending[userData.username.toLowerCase()] || [];
-            
-            myDemoPending.forEach(refEvent => {
-               const fakeId = "demo_" + refEvent.timestamp;
-               if (!claimedReferrals.includes(fakeId) && !newClaimedIds.includes(fakeId)) {
-                  newClaimedIds.push(fakeId);
-                  totalBonus += 0.5;
-                  newTxList.push({
-                    id: 'tx_ref_' + Math.random().toString(36).substr(2, 9),
-                    type: 'Earn',
-                    amount: '+0.5',
-                    date: new Date(refEvent.timestamp).toISOString().split('T')[0],
-                    status: 'Selesai',
-                    description: `Bonus Referral (Mendaftar: ${refEvent.username})`
-                  });
-               }
+          // --- BAMBOONOMIC ACT01 & ACT02 ONBOARDING ---
+          submitBamboonomicEvent({
+            activityType: 'ACT01',
+            sourceModule: 'AuthContext',
+            sourceRecordId: `onboard_${firebaseUser.uid}`,
+            eventPayload: { hasWallet: Boolean(userData.walletAddress) }
+          });
+          const isAndroidRuntime =
+            Boolean(window?.Capacitor?.isNativePlatform?.()) ||
+            /bamboochain\.android|id\.bamboochain\.app/i.test(navigator?.userAgent || '');
+          if (isAndroidRuntime) {
+            submitBamboonomicEvent({
+              activityType: 'ACT02',
+              sourceModule: 'AndroidApp',
+              sourceRecordId: `android_${firebaseUser.uid}`,
+              eventPayload: { appId: 'id.bamboochain.app' }
             });
+          }
 
-            if (newClaimedIds.length > 0) {
-              console.log(`🎁 Claiming ${totalBonus} BMC for ${newClaimedIds.length} new referrals!`);
-              
-              const updatedData = {
-                ...userData,
-                bmcBalance: (userData.bmcBalance || 0) + totalBonus,
-                transactions: [...newTxList, ...(userData.transactions || [])],
-                claimedReferrals: [...claimedReferrals, ...newClaimedIds]
-              };
-              
-              await updateDoc(doc(db, "users", firebaseUser.uid), {
-                bmcBalance: increment(totalBonus),
-                transactions: arrayUnion(...newTxList),
-                claimedReferrals: arrayUnion(...newClaimedIds)
-              });
-              
-              Object.assign(userData, updatedData); 
-              alert(`🎉 Selamat! Anda mendapatkan bonus Referral sebesar ${totalBonus} BMC dari teman yang mendaftar!`);
+          // --- AUTO CLAIM REFERRAL REWARDS (Server-Side Verified) ---
+          try {
+            const refRes = await serverClaimLoginReferrals();
+            if (refRes?.claimedCount > 0) {
+              userData.bmcBalance = refRes.balance ?? ((userData.bmcBalance || 0) + refRes.totalBonusBmc);
+              userData.claimedReferrals = [...(userData.claimedReferrals || []), ...(refRes.newClaimedIds || [])];
+              userData.transactions = [...(refRes.newTxList || []), ...(userData.transactions || [])];
+              alert(`🎉 Selamat! Anda mendapatkan bonus Referral sebesar ${refRes.totalBonusBmc} BMC dari teman yang mendaftar!`);
             }
           } catch (err) {
-            console.error("Error auto-claiming referrals:", err);
+            console.warn("Server-side referral claim skipped:", err?.message || err);
           }
           // --- END AUTO CLAIM ---
 
@@ -639,17 +607,7 @@ export const AuthProvider = ({ children }) => {
         
         if (refCode && refCode.startsWith('REF-')) {
           const refIdentifier = refCode.substring(4).toLowerCase();
-          newUser.referredBy = refIdentifier; // Blindly track the referrer
-          console.log(`✅ Referral code applied: ${refIdentifier}`);
-          
-          // LOCALSTORAGE FALLBACK FOR DEMO PRESENTATION
-          const pending = JSON.parse(localStorage.getItem('demo_pending_referrals') || '{}');
-          if (!pending[refIdentifier]) pending[refIdentifier] = [];
-          pending[refIdentifier].push({
-            username: userData.username,
-            timestamp: Date.now()
-          });
-          localStorage.setItem('demo_pending_referrals', JSON.stringify(pending));
+          newUser.referredBy = refIdentifier; // Tracked in Firestore users/{uid}.referredBy for server-side reconciliation
         }
         
         // Clear referral code after successful signup
@@ -877,30 +835,15 @@ export const AuthProvider = ({ children }) => {
 
 
   const addReward = async (amount, description, category = 'Earn') => {
-    if (!user) return;
-    const newTx = {
-      id: 'tx_' + Math.random().toString(36).substr(2, 9),
-      type: category,
-      amount: `+${amount}`,
-      date: new Date().toISOString().split('T')[0],
-      status: 'Selesai',
-      description
-    };
-    const updatedUser = { 
-      ...user, 
-      bmcBalance: (user.bmcBalance || 0) + amount,
-      transactions: [newTx, ...(user.transactions || [])]
-    };
-    setUser(updatedUser);
-    localStorage.setItem('yayasan_user', JSON.stringify(updatedUser));
-    
-    try {
-      await updateDoc(doc(db, "users", user.id), {
-        bmcBalance: increment(amount),
-        transactions: arrayUnion(newTx)
-      });
-    } catch (err) { console.error(err); }
-    return newTx;
+    if (!user) return null;
+    // Submit as a Bamboonomic contribution event for server-side verification instead of mutating bmcBalance client-side
+    await submitBamboonomicEvent({
+      activityType: 'ACT13',
+      sourceModule: 'LegacyAddReward',
+      sourceRecordId: `rwd_${user.id}_${Date.now()}`,
+      eventPayload: { requestedAmount: amount, description, category }
+    });
+    return null;
   };
 
   const calculateLockedBalance = (userData) => {
@@ -948,29 +891,34 @@ export const AuthProvider = ({ children }) => {
       );
       return false;
     }
-    const newTx = {
-      id: 'tx_' + Math.random().toString(36).substr(2, 9),
-      type: category,
-      amount: `-${amount}`,
-      date: new Date().toISOString().split('T')[0],
-      status: 'Selesai',
-      description
-    };
-    const updatedUser = { 
-      ...user, 
-      bmcBalance: user.bmcBalance - amount,
-      transactions: [newTx, ...(user.transactions || [])]
-    };
-    setUser(updatedUser);
-    localStorage.setItem('yayasan_user', JSON.stringify(updatedUser));
-    
     try {
-      await updateDoc(doc(db, "users", user.id), {
-        bmcBalance: increment(-amount),
-        transactions: arrayUnion(newTx)
+      const res = await serverSpendBmc({
+        amountBmc: amount,
+        description,
+        category,
+        idempotencyKey: `spend:${user.id}:${category}:${Date.now()}`
       });
-    } catch (err) { console.error(err); }
-    return true;
+      const newTx = res.transaction || {
+        id: 'tx_' + Math.random().toString(36).substr(2, 9),
+        type: category,
+        amount: `-${amount}`,
+        date: new Date().toISOString().split('T')[0],
+        status: 'Selesai',
+        description
+      };
+      const updatedUser = {
+        ...user,
+        bmcBalance: res.balance !== undefined ? res.balance : user.bmcBalance - amount,
+        transactions: [newTx, ...(user.transactions || [])]
+      };
+      setUser(updatedUser);
+      localStorage.setItem('yayasan_user', JSON.stringify(updatedUser));
+      return true;
+    } catch (err) {
+      console.error('Server-side spendBmc error:', err);
+      alert('❌ Gagal memproses transaksi BMC: ' + err.message);
+      return false;
+    }
   };
 
   const transferBmc = async (amount, destinationAddress) => {
@@ -1004,33 +952,34 @@ export const AuthProvider = ({ children }) => {
 
   const stakeBmc = async (amount, role = 'Validator') => {
     if (!user || (user.bmcBalance || 0) < amount) return false;
-    const newTx = {
-      id: 'tx_stk_' + Math.random().toString(36).substr(2, 9),
-      type: 'Stake',
-      amount: `-${amount}`,
-      date: new Date().toISOString().split('T')[0],
-      status: 'Selesai',
-      description: `Staking ${amount} BMC for ${role} Role`
-    };
-    const updatedUser = { 
-      ...user, 
-      bmcBalance: user.bmcBalance - amount,
-      stakedBalance: (user.stakedBalance || 0) + amount,
-      isValidator: role === 'Validator' ? true : user.isValidator,
-      transactions: [newTx, ...(user.transactions || [])]
-    };
-    setUser(updatedUser);
-    localStorage.setItem('yayasan_user', JSON.stringify(updatedUser));
-    
     try {
-      await updateDoc(doc(db, "users", user.id), {
-        bmcBalance: increment(-amount),
-        stakedBalance: increment(amount),
-        isValidator: updatedUser.isValidator,
-        transactions: arrayUnion(newTx)
+      const res = await serverStakeBmc({
+        amountBmc: amount,
+        role,
+        idempotencyKey: `stake:${user.id}:${role}:${Date.now()}`
       });
-    } catch (err) { console.error(err); }
-    return true;
+      const newTx = res.transaction || {
+        id: 'tx_stk_' + Math.random().toString(36).substr(2, 9),
+        type: 'Stake',
+        amount: `-${amount}`,
+        date: new Date().toISOString().split('T')[0],
+        status: 'Selesai',
+        description: `Staking ${amount} BMC for ${role} Role`
+      };
+      const updatedUser = {
+        ...user,
+        bmcBalance: res.balance !== undefined ? res.balance : user.bmcBalance - amount,
+        stakedBalance: res.stakedBalance !== undefined ? res.stakedBalance : (user.stakedBalance || 0) + amount,
+        isValidator: role === 'Validator' ? true : user.isValidator,
+        transactions: [newTx, ...(user.transactions || [])]
+      };
+      setUser(updatedUser);
+      localStorage.setItem('yayasan_user', JSON.stringify(updatedUser));
+      return true;
+    } catch (err) {
+      console.error('Server-side stakeBmc error:', err);
+      return false;
+    }
   };
 
   const joinKodibaTier = async (tierName, amount) => {
@@ -1038,38 +987,43 @@ export const AuthProvider = ({ children }) => {
       alert(`❌ Saldo BMC Anda tidak mencukupi untuk bergabung sebagai ${tierName}. Saldo saat ini: ${user?.bmcBalance || 0} BMC.`);
       return false;
     }
-    const newTx = {
-      id: 'tx_kodiba_' + Math.random().toString(36).substr(2, 9),
-      type: 'Stake',
-      amount: `-${amount}`,
-      date: new Date().toISOString().split('T')[0],
-      status: 'Selesai',
-      description: `Staking ${amount} BMC for ${tierName} KoDiBa`
-    };
-    const updatedUser = { 
-      ...user, 
-      bmcBalance: user.bmcBalance - amount,
-      stakedBalance: (user.stakedBalance || 0) + amount,
-      kodibaTier: tierName,
-      transactions: [newTx, ...(user.transactions || [])]
-    };
-    setUser(updatedUser);
-    localStorage.setItem('yayasan_user', JSON.stringify(updatedUser));
-    
     try {
-      await updateDoc(doc(db, "users", user.id), {
-        bmcBalance: increment(-amount),
-        stakedBalance: increment(amount),
+      const res = await serverStakeBmc({
+        amountBmc: amount,
+        role: 'KoDiBa',
         kodibaTier: tierName,
-        transactions: arrayUnion(newTx)
+        idempotencyKey: `kodiba:${user.id}:${tierName}:${Date.now()}`
+      });
+      const newTx = res.transaction || {
+        id: 'tx_kodiba_' + Math.random().toString(36).substr(2, 9),
+        type: 'Stake',
+        amount: `-${amount}`,
+        date: new Date().toISOString().split('T')[0],
+        status: 'Selesai',
+        description: `Staking ${amount} BMC for ${tierName} KoDiBa`
+      };
+      const updatedUser = {
+        ...user,
+        bmcBalance: res.balance !== undefined ? res.balance : user.bmcBalance - amount,
+        stakedBalance: res.stakedBalance !== undefined ? res.stakedBalance : (user.stakedBalance || 0) + amount,
+        kodibaTier: tierName,
+        transactions: [newTx, ...(user.transactions || [])]
+      };
+      setUser(updatedUser);
+      localStorage.setItem('yayasan_user', JSON.stringify(updatedUser));
+      submitBamboonomicEvent({
+        activityType: 'ACT04',
+        sourceModule: 'KoDiBa',
+        sourceRecordId: `kodiba_${user.id}_${tierName}`,
+        eventPayload: { tierName, amount }
       });
       addNotification(`Selamat! Anda telah resmi menjadi ${tierName} di KoDiBa.`, 'success');
-    } catch (err) { 
-      console.error(err);
+      return true;
+    } catch (err) {
+      console.error('Server-side joinKodibaTier error:', err);
       addNotification(`Terjadi kesalahan sistem saat mencoba bergabung.`, 'error');
       return false;
     }
-    return true;
   };
 
 
@@ -1097,181 +1051,13 @@ export const AuthProvider = ({ children }) => {
       await approveValFn({ validationId, submitterReward, plantingId, submitterId, isApproved });
       return true;
     } catch (err) {
-      console.error("Error in server-side validation approval, running client-side fallback:", err);
-
+      console.warn("Cloud Function approveValidationSecure unavailable, trying server API:", err?.message || err);
       try {
-        const validationRef = doc(db, "validations", validationId);
-        const validationDoc = await getDoc(validationRef);
-        if (!validationDoc.exists()) {
-          alert("❌ Tugas tidak ditemukan.");
-          return false;
-        }
-
-        const valData = validationDoc.data();
-        if (valData.status !== 'pending') {
-          alert("❌ Tugas ini sudah diproses.");
-          return false;
-        }
-
-        const targetUserId = submitterId || valData.userId;
-        const rewardAmount = isApproved ? parseFloat(submitterReward || valData.rewardAmount || 0) : 0;
-        const validatorUsername = user?.username || 'validator';
-
-        // 1. Update validation document status
-        await updateDoc(validationRef, {
-          status: isApproved ? 'approved' : 'rejected',
-          approvedBy: validatorUsername,
-          approvedAt: new Date().toISOString()
-        });
-
-        // 2. Client-side fallback for Article rejection/approval if applicable
-        if (valData.tags?.includes('Artikel') && valData.details?.articleId) {
-          const articleRef = doc(db, "articles", valData.details.articleId);
-          await updateDoc(articleRef, {
-            approved: isApproved ? true : 'rejected',
-            approvedAt: new Date().toISOString()
-          });
-
-          // Add notification to writer
-          if (targetUserId && targetUserId !== 'guest') {
-            const writerRef = doc(db, "users", targetUserId);
-            const newNotif = {
-              id: 'notif_' + Math.random().toString(36).substr(2, 9),
-              text: isApproved 
-                ? `Selamat! Artikel Anda "${valData.title.replace('Verifikasi Artikel: ', '')}" telah disahkan oleh Validator dan dipublikasikan di Akademi BMC!`
-                : `Maaf, artikel Anda "${valData.title.replace('Verifikasi Artikel: ', '')}" belum disetujui oleh Validator karena orisinalitas ilmiah.`,
-              type: isApproved ? 'success' : 'info',
-              isRead: false,
-              timestamp: new Date().toISOString()
-            };
-            await updateDoc(writerRef, {
-              notifications: arrayUnion(newNotif)
-            });
-          }
-        }
-
-        // 3. Client-side fallback for Knowledge rejection/approval if applicable
-        if (valData.tags?.includes('Knowledge') && valData.details?.knowledgeId) {
-          const knowledgeRef = doc(db, "knowledge_items", valData.details.knowledgeId);
-          const status = isApproved ? 'approved' : 'rejected';
-          const statusFields = isApproved
-            ? {
-                approvedAt: new Date().toISOString(),
-                approvedBy: validatorUsername,
-                sourceTrust: 'verified'
-              }
-            : {
-                rejectedAt: new Date().toISOString(),
-                rejectedBy: validatorUsername,
-                sourceTrust: 'rejected'
-              };
-          
-          await updateDoc(knowledgeRef, {
-            status,
-            updatedAt: new Date().toISOString(),
-            ...statusFields
-          });
-
-          // Add notification to contributor
-          if (targetUserId && targetUserId !== 'guest') {
-            const contributorRef = doc(db, "users", targetUserId);
-            const newNotif = {
-              id: 'notif_' + Math.random().toString(36).substr(2, 9),
-              text: isApproved 
-                ? `Selamat! Kontribusi sumber pengetahuan Anda "${valData.title.replace('Verifikasi Knowledge: ', '')}" telah disahkan oleh Validator dan mendapatkan 25.0 BMC!`
-                : `Maaf, kontribusi sumber pengetahuan Anda "${valData.title.replace('Verifikasi Knowledge: ', '')}" ditolak oleh Validator.`,
-              type: isApproved ? 'success' : 'info',
-              isRead: false,
-              timestamp: new Date().toISOString()
-            };
-            await updateDoc(contributorRef, {
-              notifications: arrayUnion(newNotif)
-            });
-          }
-        }
-
-        // 4. Client-side fallback for KYC rejection/approval if applicable
-        if (valData.isKyc && targetUserId && targetUserId !== 'guest') {
-          const submitterRef = doc(db, "users", targetUserId);
-          await updateDoc(submitterRef, {
-            kycStatus: isApproved ? 'verified' : 'rejected'
-          });
-        }
-
-        // 5. Client-side fallback for Planting lifecycle rejection/approval if applicable
-        if (plantingId) {
-          const plantingRef = doc(db, "plantings", plantingId);
-          await updateDoc(plantingRef, {
-            verified: isApproved,
-            isVerified: isApproved,
-            verifiedAt: isApproved ? new Date().toISOString() : null
-          });
-        }
-
-        // 5b. Auto-register approved bamboo observation into 'plantings' ecosystem database
-        if (isApproved && !plantingId && valData.gps && (valData.title?.includes('Observasi') || valData.tags?.includes('Observasi') || valData.details)) {
-          try {
-            const speciesName = valData.title?.replace('Observasi: ', '') || 'Bambu Alami';
-            const plantingData = {
-              species: speciesName,
-              location: `${speciesName} (${valData.gps})`,
-              gps: valData.gps,
-              count: parseInt(valData.details?.estClumps || valData.details?.jmlRebung || 1, 10) || 1,
-              status: 'Terverifikasi (Observasi)',
-              date: new Date().toISOString().split('T')[0],
-              userId: targetUserId || user?.id || 'guest',
-              username: valData.username || user?.username || 'Contributor',
-              details: valData.details || {},
-              verified: true,
-              isVerified: true,
-              verifiedBy: validatorUsername,
-              verifiedAt: new Date().toISOString(),
-              photos: valData.uploadedFiles ? Object.values(valData.uploadedFiles) : []
-            };
-            await addDoc(collection(db, "plantings"), plantingData);
-          } catch (plantingErr) {
-            console.error("Error creating planting from approved validation:", plantingErr);
-          }
-        }
-
-        // 6. Submitter Reward Payout (if approved and target user is not guest)
-        if (isApproved && rewardAmount > 0 && targetUserId && targetUserId !== 'guest') {
-          const submitterRef = doc(db, "users", targetUserId);
-          const newTxSubmitter = {
-            id: 'tx_sec_rwd_' + Math.random().toString(36).substr(2, 9),
-            type: 'Earn',
-            amount: `+${rewardAmount}`,
-            date: new Date().toISOString().split('T')[0],
-            status: 'Selesai',
-            description: `Imbalan Validasi Data Laporan: ${valData.title || 'Observasi'}`
-          };
-          await updateDoc(submitterRef, {
-            bmcBalance: increment(rewardAmount),
-            transactions: arrayUnion(newTxSubmitter)
-          });
-        }
-
-        // 7. Validator Commission (+0.05 BMC if approved)
-        if (isApproved && user?.id) {
-          const validatorRef = doc(db, "users", user.id);
-          const newTxValidator = {
-            id: 'tx_sec_com_' + Math.random().toString(36).substr(2, 9),
-            type: 'Earn',
-            amount: `+0.05`,
-            date: new Date().toISOString().split('T')[0],
-            status: 'Selesai',
-            description: `Komisi Verifikasi Laporan (${validationId})`
-          };
-          await updateDoc(validatorRef, {
-            bmcBalance: increment(0.05),
-            transactions: arrayUnion(newTxValidator)
-          });
-        }
-
+        await serverApproveValidation({ validationId, submitterReward, plantingId, submitterId });
         return true;
-      } catch (clientErr) {
-        console.error("Client-side fallback also failed:", clientErr);
-        alert("❌ Gagal memproses validasi: " + clientErr.message);
+      } catch (apiErr) {
+        console.error("Server-side validation approval failed:", apiErr);
+        alert("❌ Gagal memproses validasi: " + apiErr.message);
         return false;
       }
     }
@@ -1545,55 +1331,21 @@ export const AuthProvider = ({ children }) => {
       const { amount, nextStreak } = response.data;
       return { amount, nextStreak };
     } catch (err) {
-      console.warn("Server-side check-in failed, falling back to client-side write:", err);
-      
+      console.warn("Cloud Function check-in failed, trying server API check-in:", err);
       try {
-        const currentWibDay = getJakartaCheckinDay();
-        const prevCheckin = user.lastCheckinDate || null;
-        
-        // Guard: Prevent checking in twice in the same day
-        if (prevCheckin === currentWibDay) {
-          alert("⚠️ Anda sudah melakukan Check-in hari ini!");
-          return null;
-        }
-        
-        const isYesterday = isConsecutiveDay(prevCheckin, currentWibDay);
-        const prevStreak = isYesterday ? (user.checkinStreak || 0) : 0;
-        const nextStreak = prevStreak === 7 ? 1 : prevStreak + 1;
-        
-        const rewardAmounts = { 1: 0.001, 2: 0.002, 3: 0.003, 4: 0.004, 5: 0.005, 6: 0.006, 7: 0.010 };
-        const amount = rewardAmounts[nextStreak];
-
-        const newTx = {
-          id: 'tx_chk_' + Math.random().toString(36).substr(2, 9),
-          type: 'Earn',
-          amount: `+${amount}`,
-          date: currentWibDay,
-          status: 'Selesai',
-          description: `Daily Check-in Reward (Day ${nextStreak})`
+        const res = await serverDailyCheckin();
+        const updatedUser = {
+          ...user,
+          lastCheckinDate: new Intl.DateTimeFormat('fr-CA', { timeZone: 'Asia/Jakarta' }).format(new Date()),
+          checkinStreak: res.nextStreak,
+          bmcBalance: res.balance ?? ((user.bmcBalance || 0) + res.amount),
+          transactions: res.transaction ? [res.transaction, ...(user.transactions || [])] : user.transactions
         };
-
-        const updatedUser = { 
-          ...user, 
-          lastCheckinDate: currentWibDay,
-          checkinStreak: nextStreak,
-          bmcBalance: (user.bmcBalance || 0) + amount,
-          transactions: [newTx, ...(user.transactions || [])]
-        };
-        
         setUser(updatedUser);
         localStorage.setItem('yayasan_user', JSON.stringify(updatedUser));
-        
-        await updateDoc(doc(db, "users", user.id), {
-          lastCheckinDate: currentWibDay,
-          checkinStreak: nextStreak,
-          bmcBalance: increment(amount),
-          transactions: arrayUnion(newTx)
-        });
-        
-        return { amount, nextStreak };
+        return { amount: res.amount, nextStreak: res.nextStreak };
       } catch (fallbackErr) {
-        console.error("Client-side fallback check-in failed:", fallbackErr);
+        console.error("Server-side fallback check-in failed:", fallbackErr);
         alert("❌ Gagal check-in: " + fallbackErr.message);
         return null;
       }
@@ -1746,46 +1498,26 @@ export const AuthProvider = ({ children }) => {
         }
 
         try {
-          // 1. Decrement sender's balance
-          const senderTx = {
-            id: 'tx_gift_send_' + Date.now(),
-            type: 'Send',
-            amount: `-${bmcVal}`,
-            date: new Date().toISOString().split('T')[0],
-            status: 'Selesai',
-            description: `Mengirim Gift ke @${targetUserName}: ${description}`
-          };
-          await updateDoc(doc(db, "users", user.id), {
-            bmcBalance: increment(-bmcVal),
-            transactions: arrayUnion(senderTx)
+          const res = await serverGiftBmc({
+            targetUserId,
+            amountBmc: bmcVal,
+            description,
+            idempotencyKey: `gift:${user.id}:${targetUserId}:${Date.now()}`
           });
-
-          // 2. Increment receiver's balance
-          const receiverTx = {
-            id: 'tx_gift_recv_' + Date.now(),
-            type: 'Receive',
-            amount: `+${bmcVal}`,
-            date: new Date().toISOString().split('T')[0],
-            status: 'Selesai',
-            description: `Menerima Gift dari @${user.username}: ${description}`
-          };
-          
-          // Fetch receiver doc to add notification
-          const receiverDocRef = doc(db, "users", targetUserId);
-          const receiverSnap = await getDoc(receiverDocRef);
-          if (receiverSnap.exists()) {
-            const newNotif = {
-              id: 'notif_gift_' + Date.now(),
-              type: 'success',
-              text: `🎉 Anda menerima Gift sebesar ${bmcVal} BMC dari @${user.username}!`,
-              timestamp: Date.now(),
-              isRead: false
+          submitBamboonomicEvent({
+            activityType: 'ACT12',
+            sourceModule: 'Community',
+            sourceRecordId: `gift_${user.id}_${targetUserId}_${Date.now()}`,
+            eventPayload: { target_owner_id: targetUserId, amount: bmcVal }
+          });
+          if (res.senderBalance !== undefined) {
+            const updatedUser = {
+              ...user,
+              bmcBalance: res.senderBalance,
+              transactions: res.senderTx ? [res.senderTx, ...(user.transactions || [])] : user.transactions
             };
-            await updateDoc(receiverDocRef, {
-              bmcBalance: increment(bmcVal),
-              transactions: arrayUnion(receiverTx),
-              notifications: arrayUnion(newNotif)
-            });
+            setUser(updatedUser);
+            localStorage.setItem('yayasan_user', JSON.stringify(updatedUser));
           }
 
           // 3. Log the gift in status document or status_interactions
@@ -1886,7 +1618,13 @@ export const AuthProvider = ({ children }) => {
         try {
           if (currency === 'BMC') {
             if ((user.bmcBalance || 0) < amount) { alert('❌ Saldo BMC tidak mencukupi.'); return false; }
-            const newTx = {
+            const res = await serverSpendBmc({
+              amountBmc: amount,
+              description: 'Community Funding Contribution',
+              category: 'Spend',
+              idempotencyKey: `fund:${user.id}:${campaignId}:${Date.now()}`
+            });
+            const newTx = res.transaction || {
               id: 'tx_fund_' + Math.random().toString(36).substr(2, 9),
               type: 'Spend',
               amount: `-${amount}`,
@@ -1894,10 +1632,9 @@ export const AuthProvider = ({ children }) => {
               status: 'Selesai',
               description: `Community Funding Contribution`
             };
-            const updatedUser = { ...user, bmcBalance: user.bmcBalance - amount, transactions: [newTx, ...(user.transactions || [])] };
+            const updatedUser = { ...user, bmcBalance: res.balance !== undefined ? res.balance : user.bmcBalance - amount, transactions: [newTx, ...(user.transactions || [])] };
             setUser(updatedUser);
             localStorage.setItem('yayasan_user', JSON.stringify(updatedUser));
-            await updateDoc(doc(db, 'users', user.id), { bmcBalance: increment(-amount), transactions: arrayUnion(newTx) });
           }
           const supporter = { userId: user.id, username: user.username || user.name, amount, currency, date: new Date().toISOString() };
           await updateDoc(doc(db, 'dao_funding', campaignId), {
@@ -1926,23 +1663,27 @@ export const AuthProvider = ({ children }) => {
           const remaining = allIds.filter(id => !currentUnlocked.includes(id));
           if (remaining.length === 0) { alert('🎉 Anda sudah membuka semua 36 Bamboo Guardians!'); return false; }
           const newId = remaining[Math.floor(Math.random() * remaining.length)];
-          const newTx = {
+          const res = await serverSpendBmc({
+            amountBmc: cost,
+            description: `Membuka Pack NFT: Guardian #${newId}`,
+            category: 'Spend',
+            idempotencyKey: `nft:${user.id}:${newId}:${Date.now()}`
+          });
+          const newTx = res.transaction || {
             id: 'tx_nft_' + Math.random().toString(36).substr(2, 9),
             type: 'Spend', amount: `-${cost}`,
             date: new Date().toISOString().split('T')[0],
             status: 'Selesai', description: `Membuka Pack NFT: Guardian #${newId}`
           };
           const updatedUser = {
-            ...user, bmcBalance: user.bmcBalance - cost,
+            ...user, bmcBalance: res.balance !== undefined ? res.balance : user.bmcBalance - cost,
             unlockedGuardians: [...currentUnlocked, newId],
             transactions: [newTx, ...(user.transactions || [])]
           };
           setUser(updatedUser);
           localStorage.setItem('yayasan_user', JSON.stringify(updatedUser));
           await updateDoc(doc(db, 'users', user.id), {
-            bmcBalance: increment(-cost),
-            unlockedGuardians: arrayUnion(newId),
-            transactions: arrayUnion(newTx)
+            unlockedGuardians: arrayUnion(newId)
           });
           addNotification(`🎴 Guardian #${newId} berhasil dibuka!`, 'success');
           return newId;
@@ -1960,26 +1701,27 @@ export const AuthProvider = ({ children }) => {
         const todayMissions = completedMissions[today] || [];
         if (todayMissions.includes(missionId)) return false;
         try {
-          const newTx = {
+          const res = await serverCompleteDailyMission({
+            missionId,
+            rewardBmc,
+            idempotencyKey: `mission:${user.id}:${today}:${missionId}`
+          });
+          const creditedAmt = res.rewardBmc || rewardBmc;
+          const newTx = res.transaction || {
             id: 'tx_mission_' + Math.random().toString(36).substr(2, 9),
-            type: 'Earn', amount: `+${rewardBmc}`,
+            type: 'Earn', amount: `+${creditedAmt}`,
             date: today, status: 'Selesai',
             description: `Misi Harian: ${missionId}`
           };
           const updatedMissions = { ...completedMissions, [today]: [...todayMissions, missionId] };
           const updatedUser = {
-            ...user, bmcBalance: (user.bmcBalance || 0) + rewardBmc,
+            ...user, bmcBalance: res.balance !== undefined ? res.balance : (user.bmcBalance || 0) + creditedAmt,
             dao_missions_completed: updatedMissions,
             transactions: [newTx, ...(user.transactions || [])]
           };
           setUser(updatedUser);
           localStorage.setItem('yayasan_user', JSON.stringify(updatedUser));
-          await updateDoc(doc(db, 'users', user.id), {
-            bmcBalance: increment(rewardBmc),
-            [`dao_missions_completed.${today}`]: arrayUnion(missionId),
-            transactions: arrayUnion(newTx)
-          });
-          addNotification(`✅ Misi selesai! +${rewardBmc} BMC ditambahkan.`, 'success');
+          addNotification(`✅ Misi selesai! +${creditedAmt} BMC ditambahkan.`, 'success');
           return true;
         } catch (err) {
           console.error('completeDailyMission error:', err);

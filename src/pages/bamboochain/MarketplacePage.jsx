@@ -4,14 +4,18 @@ import {
   Image as ImageIcon, ArrowRightLeft, BarChart3, Info, 
   TrendingUp, TrendingDown, X, CheckCircle, Upload, Shield, ShieldCheck, ShoppingBag,
   Eye, EyeOff, Video, Zap, Heart, MessageCircle, Truck, 
-  CreditCard, Sparkles, Play, ChevronLeft, ChevronRight, Landmark, Wallet, Trash2
+  CreditCard, Sparkles, Play, ChevronLeft, ChevronRight, Landmark, Wallet, Trash2, Globe
 } from 'lucide-react';
 import AdSpace from '../../components/AdSpace';
 import BackButton from '../../components/BackButton';
+import PayPalCheckoutModal from '../../components/PayPalCheckoutModal';
+import PaymentHistoryPanel from '../../components/PaymentHistoryPanel';
+import { createEngineOrder, captureEnginePayPalOrder, startEngineDuitkuCheckout, startEngineMidtransCheckout, fetchEngineOrderStatus } from '../../services/paymentEngineClient';
+import { fetchAvailablePaymentChannels } from '../../services/paymentEngineClient';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { useMarketplace } from '../../context/MarketplaceContext';
-import { storage, db } from '../../firebase/config';
+import { auth, storage, db } from '../../firebase/config';
 import { ref, uploadString, getDownloadURL } from 'firebase/storage';
 import { doc, setDoc, onSnapshot, collection, addDoc } from 'firebase/firestore';
 import { fetchDynamicCommodityPrice } from '../../utils/bursaAiService';
@@ -84,7 +88,7 @@ export const uploadToCloudinary = async (base64Img) => {
 const MarketplacePage = () => {
   const { t } = useLanguage();
   const { user } = useAuth();
-  const { chats, sendMessage, products: fbProducts, addProduct: fbAddProduct, updateProduct: fbUpdateProduct, deleteProduct: fbDeleteProduct, orders, createOrder, updateOrderStatus, shops, createShop, updateShop } = useMarketplace();
+  const { chats, sendMessage, markChatRead, products: fbProducts, addProduct: fbAddProduct, updateProduct: fbUpdateProduct, deleteProduct: fbDeleteProduct, orders, ordersError, createOrder, updateOrderStatus, shops, createShop, updateShop } = useMarketplace();
   
   const categories = [
     t('market_cat_all'), 
@@ -281,8 +285,83 @@ const MarketplacePage = () => {
   const [chatInput, setChatInput] = useState('');
   const [showCartModal, setShowCartModal] = useState(false);
   const [cartStatus, setCartStatus] = useState(''); // '', 'shipping', 'payment', 'success'
-  const [paymentMethod, setPaymentMethod] = useState('bank'); // Default ke Transfer Bank
+  const [paymentMethod, setPaymentMethod] = useState(''); // Wajib pilih metode pembayaran aktif
   const [shippingMethod, setShippingMethod] = useState('');
+
+  useEffect(() => {
+    const hashQueryIdx = window.location.hash.indexOf('?');
+    if (hashQueryIdx === -1) return;
+    const params = new URLSearchParams(window.location.hash.slice(hashQueryIdx + 1));
+    const dokuOrderId = params.get('dokuOrderId');
+    const paymentOrderId = params.get('paymentOrderId');
+    const provider = params.get('provider');
+    const paypalStatus = params.get('paypalStatus');
+    const paypalToken = params.get('token');
+
+    if (paymentOrderId && provider === 'duitku' && auth?.currentUser) {
+      let cancelled = false;
+      (async () => {
+        try {
+          const st = await fetchEngineOrderStatus(paymentOrderId);
+          if (!cancelled) {
+            setViewMode('history');
+            showToast(`Status pembayaran Duitku (${paymentOrderId.slice(0, 12)}): ${st.paymentStatus || 'PENDING'}`);
+          }
+        } catch (err) {
+          if (!cancelled) {
+            setViewMode('history');
+            showToast(`Verifikasi Duitku: ${err.message}`, 'error');
+          }
+        }
+      })();
+      return () => { cancelled = true; };
+    }
+
+    if (paymentOrderId && provider === 'paypal' && auth?.currentUser) {
+      let cancelled = false;
+      (async () => {
+        try {
+          if (paypalStatus === 'approved') {
+            const cap = await captureEnginePayPalOrder({
+              orderId: paymentOrderId,
+              paypalOrderId: paypalToken || null
+            });
+            if (!cancelled) {
+              setViewMode('history');
+              showToast(`Pembayaran PayPal (${paymentOrderId.slice(0, 12)}): ${cap.paymentStatus || 'VERIFIED'}`);
+            }
+          } else if (paypalStatus === 'cancelled' && !cancelled) {
+            setViewMode('history');
+            showToast('Pembayaran PayPal dibatalkan oleh pengguna.', 'error');
+          }
+        } catch (err) {
+          if (!cancelled) {
+            setViewMode('history');
+            showToast(`Verifikasi PayPal: ${err.message}`, 'error');
+          }
+        }
+      })();
+      return () => { cancelled = true; };
+    }
+
+    if (!dokuOrderId || !auth?.currentUser) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const idToken = await auth.currentUser.getIdToken();
+        const res = await fetch(`/api/payment/doku-status?orderId=${encodeURIComponent(dokuOrderId)}`, {
+          headers: { Authorization: `Bearer ${idToken}` }
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!cancelled && res.ok) {
+          showToast(`Status pembayaran DOKU (${dokuOrderId.slice(0, 10)}): ${data.paymentState || data.status}`);
+        }
+      } catch {
+        // Ignore transient status poll error on redirect return
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [user]);
   const [orderTracking, setOrderTracking] = useState(null);
   const [viewMode, setViewMode] = useState('buyer'); 
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
@@ -302,8 +381,16 @@ const MarketplacePage = () => {
   ]);
   const [likes, setLikes] = useState(1240);
   const [isCheckingOut, setIsCheckingOut] = useState(false);
+  const [checkoutError, setCheckoutError] = useState('');
+  const [dokuCheckoutSession, setDokuCheckoutSession] = useState(null);
+  const [paypalOrderIdForModal, setPaypalOrderIdForModal] = useState(null);
+  const [providerStatus, setProviderStatus] = useState(null);
+
+  useEffect(() => {
+    fetchAvailablePaymentChannels().then(setProviderStatus).catch(() => {});
+  }, []);
   const [isUploadingProduct, setIsUploadingProduct] = useState(false);
-  const [toast, setToast] = useState({ show: false, message: '' });
+  const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [currentImgIndex, setCurrentImgIndex] = useState(0);
   const imageContainerRef = useRef(null);
@@ -595,7 +682,17 @@ const MarketplacePage = () => {
       specs: ["Handmade", "Estetik"]
     }
   ]);
-  const products = [...fbProducts, ...mockProducts];
+  const products = (fbProducts || []).map((p) => ({ ...p, isFirestoreProduct: true }));
+
+  // Purge stale numeric/mock cart items left in localStorage from previous sessions
+  useEffect(() => {
+    if (!fbProducts || fbProducts.length === 0) return;
+    const validIds = new Set(fbProducts.map((p) => p.id));
+    setCart((prev) => {
+      const filtered = prev.filter((item) => typeof item.id === 'string' && validIds.has(item.id));
+      return filtered.length === prev.length ? prev : filtered;
+    });
+  }, [fbProducts]);
 
   // Real-Time Global Market Sync via Firestore
   useEffect(() => {
@@ -619,12 +716,16 @@ const MarketplacePage = () => {
     return () => unsub();
   }, []);
 
-  const showToast = (msg) => {
-    setToast({ show: true, message: msg });
-    setTimeout(() => setToast({ show: false, message: '' }), 3000);
+  const showToast = (msg, type = 'success') => {
+    setToast({ show: true, message: msg, type });
+    setTimeout(() => setToast({ show: false, message: '', type: 'success' }), 4000);
   };
 
   const addToCart = (product) => {
+    if (!product || typeof product.id !== 'string' || !fbProducts.some((p) => p.id === product.id)) {
+      showToast('Produk tidak valid atau bukan produk Firestore aktif.', 'error');
+      return;
+    }
     setCart(prev => {
       const existing = prev.find(item => item.id === product.id);
       if (existing) return prev.map(item => item.id === product.id ? { ...item, qty: item.qty + 1 } : item);
@@ -647,43 +748,68 @@ const MarketplacePage = () => {
     { id: 'pickup', name: t('market_ship_pickup_name'), desc: t('market_ship_pickup_desc'), price: 0 }
   ]);
   const [isLoadingRates, setIsLoadingRates] = useState(false);
+  const [shippingAddress, setShippingAddress] = useState({
+    recipientName: '',
+    address: '',
+    city: '',
+    postalCode: '12110'
+  });
+
+  const adminUnreadCount = chats
+    .filter(c => c.vendor === user?.username)
+    .reduce((sum, c) => sum + Number(c.unreadByAdmin || 0), 0);
+  const buyerUnreadChats = chats.filter(c => c.buyerId === user?.id && Number(c.unreadByBuyer || 0) > 0);
+  const buyerUnreadCount = buyerUnreadChats.reduce((sum, c) => sum + Number(c.unreadByBuyer || 0), 0);
+
+  const fetchShippingRates = async (postalCode = shippingAddress.postalCode || '12110') => {
+    setIsLoadingRates(true);
+    try {
+      const res = await fetch('/api/shipping/rates', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          destination_postal_code: String(postalCode || '12110').trim() || '12110',
+          items: cart.map(item => ({ id: item.id, name: item.name, quantity: item.qty, value: item.priceIdr }))
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setShippingOptions([
+          { id: 'pickup', name: t('market_ship_pickup_name'), desc: t('market_ship_pickup_desc'), price: 0 }
+        ]);
+        setShippingMethod('pickup');
+        if (data.code === 'BITESHIP_NOT_CONFIGURED') {
+          showToast('Pengiriman kurir Biteship sedang dalam aktivasi. Gunakan Ambil Sendiri (Hub Yayasan).', 'info');
+          return;
+        }
+        throw new Error(data.error || "Gagal menghubungi server ongkir");
+      }
+      if (data.pricing) {
+        const apiOptions = data.pricing.map(p => ({
+          id: p.id || p.courier_name + '_' + p.courier_service_name,
+          name: `${p.courier_name} ${p.courier_service_name}`,
+          desc: `Estimasi ${p.duration}`,
+          price: p.price
+        }));
+        setShippingOptions([
+          ...apiOptions,
+          { id: 'pickup', name: t('market_ship_pickup_name'), desc: t('market_ship_pickup_desc'), price: 0 }
+        ]);
+        setShippingMethod(apiOptions.length > 0 ? apiOptions[0].id : 'pickup');
+      }
+    } catch (err) {
+      console.error("Shipping Fetch Error:", err);
+      showToast("Gagal mengambil tarif pengiriman: " + err.message);
+    } finally {
+      setIsLoadingRates(false);
+    }
+  };
 
   const handleCheckout = async (e) => {
-    e.preventDefault();
+    if (e?.preventDefault) e.preventDefault();
     if (cartStatus === '') {
       setCartStatus('shipping');
-      setIsLoadingRates(true);
-      try {
-        const res = await fetch('/api/shipping/rates', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ destination_postal_code: '12110' })
-        });
-        const data = await res.json();
-        
-        if (!res.ok) {
-           throw new Error(data.error || "Gagal menghubungi server ongkir");
-        }
-
-        if (data.pricing) {
-          const apiOptions = data.pricing.map(p => ({
-            id: p.id || p.courier_name + '_' + p.courier_service_name,
-            name: `${p.courier_name} ${p.courier_service_name}`,
-            desc: `Estimasi ${p.duration}`,
-            price: p.price
-          }));
-          setShippingOptions([
-            ...apiOptions,
-            { id: 'pickup', name: t('market_ship_pickup_name'), desc: t('market_ship_pickup_desc'), price: 0 }
-          ]);
-          setShippingMethod(apiOptions.length > 0 ? apiOptions[0].id : 'pickup');
-        }
-      } catch (err) {
-        console.error("Shipping Fetch Error:", err);
-        showToast("Gagal mengambil tarif pengiriman: " + err.message);
-      } finally {
-        setIsLoadingRates(false);
-      }
+      await fetchShippingRates(shippingAddress.postalCode || '12110');
     }
   };
 
@@ -694,65 +820,172 @@ const MarketplacePage = () => {
 
   const confirmOrder = async () => {
     if (!paymentMethod) {
-      showToast("Silakan pilih metode pembayaran terlebih dahulu");
+      showToast("Silakan pilih metode pembayaran terlebih dahulu", 'error');
       return;
     }
     
+    setCheckoutError('');
     setIsCheckingOut(true);
     setCartStatus('processing');
     
     try {
-      const orderData = {
-        items: cart,
-        totalIdr: finalTotalIdr,
-        shippingAddress: { city: 'Alamat Pengiriman' },
-        paymentMethod: paymentMethod,
-        shippingMethod: shippingMethod
-      };
-
-      const newOrder = await createOrder(orderData);
-      
-      if (!newOrder) throw new Error("Gagal membuat pesanan di database");
-
-      if (paymentMethod === 'bank') {
-        // Panggil Midtrans API
-        const res = await fetch('/api/payment/midtrans-charge', {
+      if (paymentMethod === 'doku') {
+        const currentUser = auth?.currentUser;
+        if (!currentUser) {
+          throw new Error("Silakan login terlebih dahulu untuk membayar dengan DOKU.");
+        }
+        const validIds = new Set((fbProducts || []).map((p) => p.id));
+        const invalidItem = cart.find((item) => typeof item.id !== 'string' || !validIds.has(item.id));
+        if (invalidItem) {
+          throw new Error(`Produk "${getProductField(invalidItem, 'name') || invalidItem.id}" bukan produk Firestore yang valid. Hapus dari keranjang dan pilih produk dari katalog.`);
+        }
+        const idToken = await currentUser.getIdToken();
+        const orderRes = await fetch('/api/payment/doku-order-create', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`
+          },
           body: JSON.stringify({
-             order_id: newOrder.id,
-             gross_amount: finalTotalIdr,
-             items: cart.map(item => ({ id: item.id.toString(), price: item.priceIdr, quantity: item.qty, name: getProductField(item, 'name').substring(0, 50) }))
+            items: cart.map(item => ({ productId: String(item.id), quantity: item.qty })),
+            shippingMethod: shippingMethod || 'pickup',
+            shippingAddress: {
+              recipientName: shippingAddress.recipientName || user?.username || 'Pelanggan',
+              address: shippingAddress.address || 'Alamat Pengiriman',
+              city: shippingAddress.city || 'Alamat Pengiriman',
+              postalCode: shippingAddress.postalCode || '12110'
+            },
+            clientTotalIdr: finalTotalIdr
           })
         });
-        const data = await res.json();
-        
-        if (data.redirect_url) {
-           // Arahkan halaman saat ini ke Midtrans (menghindari blokir popup browser)
-           window.location.href = data.redirect_url;
-           return; // Hentikan eksekusi React agar browser punya waktu untuk berpindah halaman
-        } else {
-           throw new Error(data.error || "Gagal memuat sistem Midtrans");
+        const orderJson = await orderRes.json().catch(() => ({}));
+        if (!orderRes.ok || !orderJson.order?.orderId) {
+          throw new Error(orderJson.error || "Gagal membuat order DOKU di server.");
         }
-      } else if (paymentMethod === 'bmc') {
-        // Simulasi Web3 / Smart Contract Delay
-        await new Promise(r => setTimeout(r, 2000));
-      } else if (paymentMethod === 'credit') {
-        // Simulasi bambuPAY
-        await new Promise(r => setTimeout(r, 1000));
+
+        const idempotencyKey = `doku_${orderJson.order.orderId}_${Date.now()}`;
+        const chargeRes = await fetch('/api/payment/doku-charge', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+            'Idempotency-Key': idempotencyKey
+          },
+          body: JSON.stringify({ orderId: orderJson.order.orderId })
+        });
+        const chargeJson = await chargeRes.json().catch(() => ({}));
+        if (!chargeRes.ok || !chargeJson.redirectUrl) {
+          throw new Error(chargeJson.error || "Gagal membuat sesi pembayaran DOKU Checkout.");
+        }
+
+        setDokuCheckoutSession({
+          orderId: orderJson.order.orderId,
+          invoiceNumber: chargeJson.invoiceNumber,
+          totalIdr: orderJson.order.totalIdr,
+          paymentIntentId: chargeJson.paymentIntentId,
+          redirectUrl: chargeJson.redirectUrl,
+          paymentState: chargeJson.paymentState || 'pending'
+        });
+        setCartStatus('doku_redirect');
+        window.location.assign(chargeJson.redirectUrl);
+        return;
       }
 
-      setOrderTracking({
-        id: newOrder.id,
-        statusKey: 'market_checkout_awaiting_verification',
-        date: new Date().toLocaleString()
-      });
-      setCartStatus('success');
-      showToast(t('market_toast_order_success').replace('{id}', newOrder.id));
+      if (paymentMethod === 'duitku') {
+        const currentUser = auth?.currentUser;
+        if (!currentUser) {
+          throw new Error("Silakan login terlebih dahulu untuk membayar dengan Duitku.");
+        }
+        const validIds = new Set((fbProducts || []).map((p) => p.id));
+        const invalidItem = cart.find((item) => typeof item.id !== 'string' || !validIds.has(item.id));
+        if (invalidItem) {
+          throw new Error(`Produk "${getProductField(invalidItem, 'name') || invalidItem.id}" bukan produk Firestore yang valid. Hapus dari keranjang dan pilih produk dari katalog.`);
+        }
+        const engineOrder = await createEngineOrder({
+          sourceModule: 'marketplace',
+          productId: String(cart[0].id),
+          quantity: cart[0].qty,
+          items: cart.map((item) => ({ productId: String(item.id), quantity: item.qty })),
+          shippingMethod: shippingMethod || 'pickup',
+          shippingAddress: {
+            recipientName: shippingAddress.recipientName || user?.username || 'Pelanggan',
+            address: shippingAddress.address || 'Alamat Pengiriman',
+            city: shippingAddress.city || 'Alamat Pengiriman',
+            postalCode: shippingAddress.postalCode || '12110'
+          }
+        });
+        const dkRes = await startEngineDuitkuCheckout({
+          orderId: engineOrder.orderId,
+          returnPath: '/#/bamboochain/marketplace'
+        });
+        window.location.assign(dkRes.redirectUrl);
+        return;
+      }
+
+      if (paymentMethod === 'paypal') {
+        const currentUser = auth?.currentUser;
+        if (!currentUser) {
+          throw new Error("Silakan login terlebih dahulu untuk membayar dengan PayPal.");
+        }
+        const validIds = new Set((fbProducts || []).map((p) => p.id));
+        const invalidItem = cart.find((item) => typeof item.id !== 'string' || !validIds.has(item.id));
+        if (invalidItem) {
+          throw new Error(`Produk "${getProductField(invalidItem, 'name') || invalidItem.id}" bukan produk Firestore yang valid. Hapus dari keranjang dan pilih produk dari katalog.`);
+        }
+        const engineOrder = await createEngineOrder({
+          sourceModule: 'marketplace',
+          productId: String(cart[0].id),
+          quantity: cart[0].qty,
+          items: cart.map((item) => ({ productId: String(item.id), quantity: item.qty })),
+          shippingMethod: shippingMethod || 'pickup',
+          shippingAddress: {
+            recipientName: shippingAddress.recipientName || user?.username || 'Pelanggan',
+            address: shippingAddress.address || 'Alamat Pengiriman',
+            city: shippingAddress.city || 'Alamat Pengiriman',
+            postalCode: shippingAddress.postalCode || '12110'
+          }
+        });
+        setPaypalOrderIdForModal(engineOrder.orderId);
+        setCartStatus('payment');
+        setIsCheckingOut(false);
+        return;
+      }
+
+      if (paymentMethod === 'bank') {
+        const currentUser = auth?.currentUser;
+        if (!currentUser) {
+          throw new Error("Silakan login terlebih dahulu untuk membayar dengan Midtrans.");
+        }
+        const validIds = new Set((fbProducts || []).map((p) => p.id));
+        const invalidItem = cart.find((item) => typeof item.id !== 'string' || !validIds.has(item.id));
+        if (invalidItem) {
+          throw new Error(`Produk "${getProductField(invalidItem, 'name') || invalidItem.id}" bukan produk Firestore yang valid. Hapus dari keranjang dan pilih produk dari katalog.`);
+        }
+        const engineOrder = await createEngineOrder({
+          sourceModule: 'marketplace',
+          productId: String(cart[0].id),
+          quantity: cart[0].qty,
+          items: cart.map((item) => ({ productId: String(item.id), quantity: item.qty })),
+          shippingMethod: shippingMethod || 'pickup',
+          shippingAddress: {
+            recipientName: shippingAddress.recipientName || user?.username || 'Pelanggan',
+            address: shippingAddress.address || 'Alamat Pengiriman',
+            city: shippingAddress.city || 'Alamat Pengiriman',
+            postalCode: shippingAddress.postalCode || '12110'
+          }
+        });
+        const midRes = await startEngineMidtransCheckout({ orderId: engineOrder.orderId });
+        window.location.href = midRes.redirectUrl;
+        return;
+      }
+
+      throw new Error("Metode pembayaran yang dipilih belum aktif di server.");
       
     } catch (err) {
       console.error(err);
-      showToast("Checkout gagal: " + err.message);
+      const errMsg = "Checkout gagal: " + err.message;
+      setCheckoutError(errMsg);
+      showToast(errMsg, 'error');
       setCartStatus('payment');
     } finally {
       setIsCheckingOut(false);
@@ -774,7 +1007,6 @@ const MarketplacePage = () => {
     setIsUploadingProduct(true);
     
     try {
-      const id = products.length + 1;
       const priceNum = parseInt(newProduct.price) * 2;
       
       const finalCategory = newProduct.category === t('market_cat_other') ? newProduct.customCategory : newProduct.category;
@@ -798,7 +1030,6 @@ const MarketplacePage = () => {
 
       const productToAdd = {
         ...newProduct,
-        id,
         name: prefixedName,
         category: finalCategory,
         unit: finalUnit,
@@ -1064,11 +1295,36 @@ const MarketplacePage = () => {
 
       {/* TOAST NOTIFICATION */}
       {toast.show && (
-        <div onClick={() => setShowCartModal(true)} style={{ position: 'fixed', top: '100px', right: '20px', background: 'rgba(12,166,120,0.95)', color: 'white', padding: '15px 25px', borderRadius: '15px', zIndex: 100000, boxShadow: '0 10px 40px rgba(0,0,0,0.2)', display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer' }}>
-          <CheckCircle size={18} />
+        <div
+          onClick={() => toast.type !== 'error' && setShowCartModal(true)}
+          style={{
+            position: 'fixed',
+            top: '100px',
+            right: '20px',
+            background: toast.type === 'error' ? 'rgba(224,49,49,0.95)' : 'rgba(12,166,120,0.95)',
+            color: 'white',
+            padding: '15px 25px',
+            borderRadius: '15px',
+            zIndex: 100000,
+            boxShadow: '0 10px 40px rgba(0,0,0,0.2)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            cursor: toast.type === 'error' ? 'default' : 'pointer',
+            maxWidth: '380px'
+          }}
+        >
+          {toast.type === 'error' ? <X size={18} /> : <CheckCircle size={18} />}
           <div>
-            <div style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>{t('market_toast_cart_added_success')}</div>
-            <div style={{ fontSize: '0.8rem' }}>{toast.message} <span style={{ textDecoration: 'underline' }}>{t('market_toast_cart_added_view')}</span></div>
+            <div style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>
+              {toast.type === 'error' ? 'Checkout Gagal' : t('market_toast_cart_added_success')}
+            </div>
+            <div style={{ fontSize: '0.8rem' }}>
+              {toast.message}{' '}
+              {toast.type !== 'error' && (
+                <span style={{ textDecoration: 'underline' }}>{t('market_toast_cart_added_view')}</span>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -1300,27 +1556,76 @@ const MarketplacePage = () => {
               <>
                 <h2 style={{ marginBottom: '24px' }}>{t('market_checkout_payment')}</h2>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '30px' }}>
-                  <div className="glass" onClick={() => setPaymentMethod('bank')} style={{ padding: '20px', borderRadius: '20px', border: paymentMethod === 'bank' ? '2px solid var(--primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px' }}>
-                     <Landmark size={24} color="#00529C" />
-                     <div style={{ flex: 1 }}>
-                        <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>Transfer Bank</div>
-                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Pembayaran instan VA / QRIS</div>
-                     </div>
-                  </div>
-                  <div className="glass" onClick={() => setPaymentMethod('bmc')} style={{ padding: '20px', borderRadius: '20px', border: paymentMethod === 'bmc' ? '2px solid var(--primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px' }}>
-                     <Wallet size={24} color="#f59f00" />
-                     <div style={{ flex: 1 }}>
-                        <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>BMC Token (Web3)</div>
-                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Bayar dengan dompet MetaMask/TrustWallet</div>
-                     </div>
-                  </div>
-                  <div className="glass" onClick={() => setPaymentMethod('credit')} style={{ padding: '20px', borderRadius: '20px', border: paymentMethod === 'credit' ? '2px solid var(--primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px' }}>
-                     <ShieldCheck size={24} color="var(--primary)" />
-                     <div style={{ flex: 1 }}>
-                        <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>bambuPAY Credit (Escrow)</div>
-                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Potong saldo BaMbooChain Wallet Anda</div>
-                     </div>
-                  </div>
+                  {providerStatus?.providers?.doku?.available ? (
+                    <div className="glass" onClick={() => setPaymentMethod('doku')} style={{ padding: '20px', borderRadius: '20px', border: paymentMethod === 'doku' ? '2px solid var(--primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px' }}>
+                       <CreditCard size={24} color="#e03131" />
+                       <div style={{ flex: 1 }}>
+                          <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>DOKU — Indonesia Payment</div>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                            Aktif: {providerStatus.providers.doku.activeChannels.map(c => c.label).join(', ')} (Khusus Produk YSNJ)
+                          </div>
+                       </div>
+                    </div>
+                  ) : (
+                    <div className="glass" style={{ padding: '20px', borderRadius: '20px', border: '1px solid var(--border-color)', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px', opacity: 0.65 }}>
+                       <CreditCard size={24} color="#64748b" />
+                       <div style={{ flex: 1 }}>
+                          <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>DOKU — Indonesia Payment</div>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Sedang dalam proses aktivasi (Khusus Produk YSNJ)</div>
+                       </div>
+                    </div>
+                  )}
+                  {providerStatus?.providers?.midtrans?.available ? (
+                    <div className="glass" onClick={() => setPaymentMethod('bank')} style={{ padding: '20px', borderRadius: '20px', border: paymentMethod === 'bank' ? '2px solid var(--primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px' }}>
+                       <Landmark size={24} color="#00529C" />
+                       <div style={{ flex: 1 }}>
+                          <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>Midtrans — Indonesia Payment</div>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Pembayaran instan VA / QRIS</div>
+                       </div>
+                    </div>
+                  ) : (
+                    <div className="glass" style={{ padding: '20px', borderRadius: '20px', border: '1px solid var(--border-color)', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px', opacity: 0.65 }}>
+                       <Landmark size={24} color="#64748b" />
+                       <div style={{ flex: 1 }}>
+                          <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>Midtrans — Indonesia Payment</div>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Sedang dalam proses aktivasi</div>
+                       </div>
+                    </div>
+                  )}
+                  {providerStatus?.providers?.duitku?.available ? (
+                    <div className="glass" onClick={() => setPaymentMethod('duitku')} style={{ padding: '20px', borderRadius: '20px', border: paymentMethod === 'duitku' ? '2px solid #0b7285' : '1px solid var(--border-color)', cursor: 'pointer', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px' }}>
+                       <CreditCard size={24} color="#0b7285" />
+                       <div style={{ flex: 1 }}>
+                          <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>Duitku — Indonesia Payment</div>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Virtual Account, QRIS & E-Wallet ({providerStatus.providers.duitku.environment === 'production' ? 'Production' : 'Sandbox'})</div>
+                       </div>
+                    </div>
+                  ) : (
+                    <div className="glass" style={{ padding: '20px', borderRadius: '20px', border: '1px solid var(--border-color)', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px', opacity: 0.65 }}>
+                       <CreditCard size={24} color="#64748b" />
+                       <div style={{ flex: 1 }}>
+                          <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>Duitku — Indonesia Payment</div>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Sedang dalam proses aktivasi</div>
+                       </div>
+                    </div>
+                  )}
+                  {providerStatus?.providers?.paypal?.available ? (
+                    <div className="glass" onClick={() => setPaymentMethod('paypal')} style={{ padding: '20px', borderRadius: '20px', border: paymentMethod === 'paypal' ? '2px solid #0070ba' : '1px solid var(--border-color)', cursor: 'pointer', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px' }}>
+                       <Globe size={24} color="#0070ba" />
+                       <div style={{ flex: 1 }}>
+                          <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>PayPal — International Payment</div>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Pembayaran internasional (USD) menggunakan kurs pasar USD/IDR</div>
+                       </div>
+                    </div>
+                  ) : (
+                    <div className="glass" style={{ padding: '20px', borderRadius: '20px', border: '1px solid var(--border-color)', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px', opacity: 0.65 }}>
+                       <Globe size={24} color="#64748b" />
+                       <div style={{ flex: 1 }}>
+                          <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>PayPal — International Payment</div>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Sedang dalam proses aktivasi</div>
+                       </div>
+                    </div>
+                  )}
                 </div>
                 <div style={{ background: 'var(--bg-secondary)', padding: '15px', borderRadius: '12px', marginBottom: '20px', border: '1px solid var(--border-color)', color: 'var(--text-main)' }}>
                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '5px' }}>
@@ -1341,21 +1646,82 @@ const MarketplacePage = () => {
                       <span style={{ fontWeight: 'bold' }}>{formatBmc(finalTotalIdr)}</span>
                    </div>
                 </div>
+                {checkoutError && (
+                  <div style={{ background: 'rgba(224,49,49,0.12)', border: '1px solid #e03131', color: '#ff8787', padding: '12px 14px', borderRadius: '12px', marginBottom: '16px', fontSize: '0.85rem' }}>
+                    {checkoutError}
+                  </div>
+                )}
                 <div style={{ display: 'flex', gap: '10px' }}>
-                   <button onClick={() => setCartStatus('shipping')} style={{ flex: 1, padding: '14px', borderRadius: '12px', border: '1px solid #ddd', background: 'none' }}>{t('market_checkout_btn_back')}</button>
-                   <button onClick={confirmOrder} className="btn btn-primary" style={{ flex: 2, padding: '14px' }}>{t('market_checkout_btn_pay')}</button>
+                   <button onClick={() => setCartStatus('shipping')} disabled={isCheckingOut} style={{ flex: 1, padding: '14px', borderRadius: '12px', border: '1px solid #ddd', background: 'none' }}>{t('market_checkout_btn_back')}</button>
+                   <button onClick={confirmOrder} disabled={isCheckingOut} className="btn btn-primary" style={{ flex: 2, padding: '14px', opacity: isCheckingOut ? 0.6 : 1 }}>
+                     {isCheckingOut ? 'Memproses...' : t('market_checkout_btn_pay')}
+                   </button>
                 </div>
               </>
+            ) : cartStatus === 'doku_redirect' && dokuCheckoutSession ? (
+              <div style={{ textAlign: 'center', padding: '20px 0' }}>
+                <CreditCard size={56} color="#e03131" style={{ marginBottom: '16px' }} />
+                <h2 style={{ marginBottom: '10px' }}>Menunggu Pembayaran DOKU</h2>
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginBottom: '18px' }}>
+                  Order dibuat dengan status <strong>PENDING</strong>. Anda akan diarahkan ke halaman resmi DOKU Checkout untuk membayar via Kartu atau Virtual Account BCA.
+                </p>
+                <div style={{ background: 'var(--bg-secondary)', padding: '14px', borderRadius: '12px', marginBottom: '18px', border: '1px solid var(--border-color)', textAlign: 'left', fontSize: '0.85rem' }}>
+                  <div><strong>Order ID:</strong> {dokuCheckoutSession.orderId}</div>
+                  <div><strong>Invoice:</strong> {dokuCheckoutSession.invoiceNumber}</div>
+                  <div><strong>Total:</strong> {formatIdr(dokuCheckoutSession.totalIdr)}</div>
+                  <div><strong>Status:</strong> PENDING (Menunggu verifikasi webhook DOKU)</div>
+                </div>
+                <a
+                  href={dokuCheckoutSession.redirectUrl}
+                  className="btn btn-primary"
+                  style={{ display: 'inline-block', width: '100%', padding: '14px', textDecoration: 'none', textAlign: 'center', marginBottom: '10px', boxSizing: 'border-box' }}
+                >
+                  Lanjutkan ke Halaman Pembayaran DOKU
+                </a>
+                <button onClick={() => { setShowCartModal(false); setCartStatus(''); }} style={{ width: '100%', padding: '12px', borderRadius: '12px', border: '1px solid #ddd', background: 'none', cursor: 'pointer' }}>
+                  Tutup
+                </button>
+              </div>
             ) : cartStatus === 'processing' ? (
               <div style={{ textAlign: 'center', padding: '40px 0' }}>
                  <div className="spinner" style={{ margin: '0 auto 20px', width: '50px', height: '50px', border: '4px solid #f3f3f3', borderTop: '4px solid var(--primary)', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
                  <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
-                 <h3 style={{ marginBottom: '10px' }}>Mengamankan Dana...</h3>
-                 <p style={{ color: '#888', fontSize: '0.9rem' }}>Mentransfer dana ke Smart Contract Escrow BaMbooChain</p>
+                 <h3 style={{ marginBottom: '10px' }}>
+                   {paymentMethod === 'doku' ? 'Menyiapkan DOKU Checkout...' : 'Mengamankan Dana...'}
+                 </h3>
+                 <p style={{ color: '#888', fontSize: '0.9rem' }}>
+                   {paymentMethod === 'doku'
+                     ? 'Memvalidasi order & membuat tautan pembayaran DOKU Checkout'
+                     : 'Mentransfer dana ke Smart Contract Escrow BaMbooChain'}
+                 </p>
               </div>
             ) : cartStatus === 'shipping' ? (
               <>
-                <h2 style={{ marginBottom: '24px' }}>{t('market_checkout_shipping')}</h2>
+                <h2 style={{ marginBottom: '16px' }}>{t('market_checkout_shipping')}</h2>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: '10px', marginBottom: '12px' }}>
+                  <input
+                    type="text"
+                    placeholder="Alamat lengkap / Kota tujuan"
+                    value={shippingAddress.address}
+                    onChange={(e) => setShippingAddress(prev => ({ ...prev, address: e.target.value, city: e.target.value }))}
+                    style={{ padding: '12px 14px', borderRadius: '12px', border: '1px solid var(--border-color)', background: 'var(--bg-secondary)', color: 'var(--text-main)' }}
+                  />
+                  <input
+                    type="text"
+                    placeholder="Kode Pos"
+                    value={shippingAddress.postalCode}
+                    onChange={(e) => setShippingAddress(prev => ({ ...prev, postalCode: e.target.value }))}
+                    style={{ padding: '12px 14px', borderRadius: '12px', border: '1px solid var(--border-color)', background: 'var(--bg-secondary)', color: 'var(--text-main)' }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => fetchShippingRates(shippingAddress.postalCode)}
+                  disabled={isLoadingRates}
+                  style={{ marginBottom: '16px', padding: '10px 16px', borderRadius: '12px', border: '1px solid var(--primary)', background: 'transparent', color: 'var(--primary)', fontWeight: 'bold', cursor: 'pointer', width: '100%' }}
+                >
+                  {isLoadingRates ? 'Menghitung Ongkir...' : 'Hitung Ongkir Kurir (JNE / J&T / SiCepat)'}
+                </button>
                 {isLoadingRates ? (
                   <div style={{ textAlign: 'center', padding: '30px' }}>
                      <div className="spinner" style={{ margin: '0 auto 20px', width: '40px', height: '40px', border: '4px solid var(--bg-secondary)', borderTop: '4px solid var(--primary)', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
@@ -1398,7 +1764,7 @@ const MarketplacePage = () => {
                      </div>
                    ))}
                 </div>
-                {cart.length > 0 && <button onClick={() => setCartStatus('shipping')} className="btn btn-primary" style={{ width: '100%', padding: '16px' }}>{t('market_cart_checkout')}</button>}
+                {cart.length > 0 && <button onClick={handleCheckout} className="btn btn-primary" style={{ width: '100%', padding: '16px' }}>{t('market_cart_checkout')}</button>}
               </>
             )}
           </div>
@@ -1506,15 +1872,32 @@ const MarketplacePage = () => {
               <button onClick={() => setViewMode('history')} style={{ padding: '8px 24px', borderRadius: '25px', border: 'none', background: viewMode === 'history' ? 'var(--primary)' : 'transparent', color: viewMode === 'history' ? 'white' : 'var(--text-main)', fontWeight: 'bold', cursor: 'pointer' }}>{t('market_order_history')}</button>
               <button onClick={() => setViewMode('inbox')} style={{ padding: '8px 24px', borderRadius: '25px', border: 'none', background: viewMode === 'inbox' ? 'var(--primary)' : 'transparent', color: viewMode === 'inbox' ? 'white' : 'var(--text-main)', fontWeight: 'bold', cursor: 'pointer', position: 'relative' }}>
                  {t('market_inbox')}
-                 {chats.filter(c => c.vendor === user?.username && c.messages?.some(m => !m.isMe)).length > 0 && (
-                    <span style={{ position: 'absolute', top: '0', right: '0', background: 'red', color: 'white', width: '15px', height: '15px', borderRadius: '50%', fontSize: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>!</span>
+                 {adminUnreadCount > 0 && (
+                    <span style={{ position: 'absolute', top: '-4px', right: '-4px', background: '#fa5252', color: 'white', minWidth: '18px', height: '18px', padding: '0 5px', borderRadius: '999px', fontSize: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold' }}>{adminUnreadCount}</span>
                  )}
               </button>
               <button onClick={() => handleSwitchMode('admin')} style={{ padding: '8px 24px', borderRadius: '25px', border: 'none', background: viewMode === 'admin' ? 'var(--primary)' : 'transparent', color: viewMode === 'admin' ? 'white' : 'var(--text-main)', fontWeight: 'bold', cursor: 'pointer' }}>{t('market_mode_admin')}</button>
             </div>
+            {buyerUnreadCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const firstUnread = buyerUnreadChats[0];
+                  if (firstUnread) {
+                    setActiveChat(firstUnread);
+                    markChatRead(firstUnread.id, 'user');
+                  }
+                }}
+                style={{ marginTop: '14px', padding: '10px 18px', borderRadius: '999px', border: '1px solid #0ca678', background: '#ebfbee', color: '#087f5b', fontWeight: 'bold', fontSize: '0.85rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
+              >
+                <MessageCircle size={16} /> {buyerUnreadCount} Balasan Baru dari Admin — Klik untuk Membuka
+              </button>
+            )}
           </div>
 
-          {viewMode === 'inbox' && (
+          {viewMode === 'inbox' && (() => {
+             const currentInboxChat = chats.find(c => c.id === activeChat?.id) || activeChat;
+             return (
              <div className="container" style={{ marginBottom: '50px' }}>
                 <div style={{ background: 'var(--bg-card)', borderRadius: '30px', padding: '40px', border: '1px solid var(--border-color)', minHeight: '500px' }}>
                    <h2 style={{ marginBottom: '30px', display: 'flex', alignItems: 'center', gap: '15px' }}><MessageCircle size={32} color="var(--primary)" /> {t('market_inbox_title')}</h2>
@@ -1526,30 +1909,40 @@ const MarketplacePage = () => {
                       <div style={{ display: 'grid', gridTemplateColumns: windowWidth < 800 ? '1fr' : '300px 1fr', gap: '20px', height: '600px' }}>
                          <div style={{ borderRight: windowWidth < 800 ? 'none' : '1px solid var(--border-color)', paddingRight: windowWidth < 800 ? '0' : '20px', overflowY: 'auto' }}>
                             {chats.filter(c => c.vendor === user?.username).map(chat => (
-                               <div key={chat.id} onClick={() => setActiveChat(chat)} style={{ padding: '15px', borderRadius: '15px', cursor: 'pointer', background: activeChat?.id === chat.id ? 'rgba(12, 166, 120, 0.1)' : 'transparent', border: activeChat?.id === chat.id ? '1px solid var(--primary)' : '1px solid transparent', marginBottom: '10px' }}>
-                                  <div style={{ fontWeight: 'bold', marginBottom: '5px' }}>{chat.buyerName || chat.buyerId}</div>
+                               <div key={chat.id} onClick={() => { setActiveChat(chat); markChatRead(chat.id, 'vendor'); }} style={{ padding: '15px', borderRadius: '15px', cursor: 'pointer', background: currentInboxChat?.id === chat.id ? 'rgba(12, 166, 120, 0.1)' : 'transparent', border: currentInboxChat?.id === chat.id ? '1px solid var(--primary)' : '1px solid transparent', marginBottom: '10px' }}>
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '5px' }}>
+                                    <div style={{ fontWeight: 'bold' }}>{chat.buyerName || chat.buyerId}</div>
+                                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                                      {chat.needsHumanAdmin && <span style={{ fontSize: '0.68rem', padding: '2px 6px', borderRadius: '6px', background: '#fff3bf', color: '#e67700', fontWeight: 'bold' }}>Butuh Admin</span>}
+                                      {Number(chat.unreadByAdmin || 0) > 0 && <span style={{ fontSize: '0.7rem', padding: '2px 7px', borderRadius: '999px', background: '#fa5252', color: 'white', fontWeight: 'bold' }}>{chat.unreadByAdmin}</span>}
+                                    </div>
+                                  </div>
                                   <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('market_chat_product_label').replace('{name}', chat.productName)}</div>
                                </div>
                             ))}
                          </div>
                          <div style={{ display: 'flex', flexDirection: 'column', background: 'var(--bg-secondary)', borderRadius: '20px', overflow: 'hidden' }}>
-                            {activeChat ? (
+                            {currentInboxChat ? (
                                <>
                                   <div style={{ padding: '20px', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-card)' }}>
-                                     <h3 style={{ margin: 0 }}>{activeChat.buyerName || activeChat.buyerId}</h3>
-                                     <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)' }}>{t('market_chat_inquire_about')} {activeChat.productName}</p>
+                                     <h3 style={{ margin: 0 }}>{currentInboxChat.buyerName || currentInboxChat.buyerId}</h3>
+                                     <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)' }}>{t('market_chat_inquire_about')} {currentInboxChat.productName}</p>
                                   </div>
                                   <div style={{ flex: 1, overflowY: 'auto', padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                                     {(activeChat.messages || []).map((msg, i) => (
-                                        <div key={i} style={{ alignSelf: msg.isMe ? 'flex-end' : 'flex-start', background: msg.isMe ? 'var(--primary)' : 'var(--bg-card)', color: msg.isMe ? 'white' : 'var(--text-main)', padding: '12px 18px', borderRadius: msg.isMe ? '20px 20px 0 20px' : '20px 20px 20px 0', maxWidth: '80%', border: msg.isMe ? 'none' : '1px solid var(--border-color)' }}>
+                                     {(currentInboxChat.messages || []).map((msg, i) => {
+                                        const isVendorMsg = msg.sender === 'vendor' || msg.isMe;
+                                        return (
+                                        <div key={i} style={{ alignSelf: isVendorMsg ? 'flex-end' : 'flex-start', background: isVendorMsg ? 'var(--primary)' : 'var(--bg-card)', color: isVendorMsg ? 'white' : 'var(--text-main)', padding: '12px 18px', borderRadius: isVendorMsg ? '20px 20px 0 20px' : '20px 20px 20px 0', maxWidth: '80%', border: isVendorMsg ? 'none' : '1px solid var(--border-color)' }}>
+                                           {msg.isAutoReply && <div style={{ fontSize: '0.68rem', fontWeight: 'bold', opacity: 0.85, marginBottom: '4px' }}>Auto-Reply Admin</div>}
                                            <div style={{ fontSize: '0.95rem' }}>{msg.text}</div>
                                            <div style={{ fontSize: '0.7rem', opacity: 0.7, textAlign: 'right', marginTop: '5px' }}>{msg.time}</div>
                                         </div>
-                                     ))}
+                                        );
+                                     })}
                                   </div>
                                   <div style={{ padding: '20px', background: 'var(--bg-card)', borderTop: '1px solid var(--border-color)', display: 'flex', gap: '10px' }}>
-                                     <input type="text" value={chatInput} onChange={e => setChatInput(e.target.value)} onKeyPress={e => e.key === 'Enter' && (() => { if(chatInput.trim()){ sendMessage(activeChat.id, activeChat.productId, activeChat.productName, activeChat.vendor, chatInput, true); setChatInput(''); } })()} placeholder={t('market_chat_reply_placeholder')} style={{ flex: 1, padding: '15px 20px', borderRadius: '30px', border: '1px solid var(--border-color)', background: 'var(--bg-secondary)', outline: 'none' }} />
-                                     <button onClick={() => { if(chatInput.trim()){ sendMessage(activeChat.id, activeChat.productId, activeChat.productName, activeChat.vendor, chatInput, true); setChatInput(''); } }} style={{ background: 'var(--primary)', color: 'white', border: 'none', borderRadius: '50%', width: '50px', height: '50px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><Play size={20} fill="white" /></button>
+                                     <input type="text" value={chatInput} onChange={e => setChatInput(e.target.value)} onKeyPress={e => e.key === 'Enter' && (() => { if(chatInput.trim()){ sendMessage(currentInboxChat.id, currentInboxChat.productId, currentInboxChat.productName, currentInboxChat.vendor, chatInput, true); setChatInput(''); } })()} placeholder={t('market_chat_reply_placeholder')} style={{ flex: 1, padding: '15px 20px', borderRadius: '30px', border: '1px solid var(--border-color)', background: 'var(--bg-secondary)', outline: 'none' }} />
+                                     <button onClick={() => { if(chatInput.trim()){ sendMessage(currentInboxChat.id, currentInboxChat.productId, currentInboxChat.productName, currentInboxChat.vendor, chatInput, true); setChatInput(''); } }} style={{ background: 'var(--primary)', color: 'white', border: 'none', borderRadius: '50%', width: '50px', height: '50px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><Play size={20} fill="white" /></button>
                                   </div>
                                </>
                             ) : (
@@ -1560,12 +1953,18 @@ const MarketplacePage = () => {
                    )}
                 </div>
              </div>
-          )}
+             );
+          })()}
 
            {viewMode === 'history' && (
               <div className="container" style={{ marginBottom: '50px' }}>
                  <div style={{ background: 'var(--bg-card)', borderRadius: '30px', padding: '40px', border: '1px solid var(--border-color)', minHeight: '500px' }}>
                     <h2 style={{ marginBottom: '30px', display: 'flex', alignItems: 'center', gap: '15px' }}><ShoppingCart size={32} color="var(--primary)" /> {t('market_order_history')}</h2>
+                    {ordersError && (
+                       <div style={{ padding: '12px 16px', borderRadius: '12px', marginBottom: '16px', background: '#fff5f5', border: '1px solid #ffc9c9', color: '#c92a2a', fontSize: '0.88rem' }}>
+                          Gagal memuat riwayat pesanan: {ordersError}
+                       </div>
+                    )}
                     {orders.length === 0 ? (
                        <div style={{ textAlign: 'center', padding: '50px 0', color: 'var(--text-muted)' }}>
                           {t('market_history_empty')}
@@ -1587,9 +1986,22 @@ const MarketplacePage = () => {
                           ))}
                        </div>
                     )}
+
+                    <PaymentHistoryPanel
+                       sourceModule="marketplace"
+                       title="Riwayat Pembayaran Terverifikasi (DOKU, Midtrans & PayPal)"
+                       excludeOrderIds={orders.map((o) => o.id)}
+                    />
                  </div>
               </div>
            )}
+
+           <PayPalCheckoutModal
+              isOpen={Boolean(paypalOrderIdForModal)}
+              onClose={() => setPaypalOrderIdForModal(null)}
+              orderId={paypalOrderIdForModal}
+              returnPath="/#/bamboochain/marketplace"
+           />
 
           {/* EDIT SHOP MODAL */}
           {showEditShopModal && (
@@ -1961,12 +2373,16 @@ const MarketplacePage = () => {
                      <div style={{ fontSize: '0.7rem', opacity: 0.7, textAlign: 'right', marginTop: '5px' }}>{new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
                   </div>
                )}
-               {messages.map((msg, i) => (
-                  <div key={i} style={{ alignSelf: msg.isMe ? 'flex-end' : 'flex-start', background: msg.isMe ? 'var(--primary)' : 'var(--bg-card)', color: msg.isMe ? 'white' : 'var(--text-main)', padding: '12px 18px', borderRadius: msg.isMe ? '20px 20px 0 20px' : '20px 20px 20px 0', maxWidth: '80%', border: msg.isMe ? 'none' : '1px solid var(--border-color)' }}>
+               {messages.map((msg, i) => {
+                  const isOwnMsg = msg.sender === 'user' || msg.isMe;
+                  return (
+                  <div key={i} style={{ alignSelf: isOwnMsg ? 'flex-end' : 'flex-start', background: isOwnMsg ? 'var(--primary)' : 'var(--bg-card)', color: isOwnMsg ? 'white' : 'var(--text-main)', padding: '12px 18px', borderRadius: isOwnMsg ? '20px 20px 0 20px' : '20px 20px 20px 0', maxWidth: '80%', border: isOwnMsg ? 'none' : '1px solid var(--border-color)' }}>
+                     {msg.isAutoReply && <div style={{ fontSize: '0.68rem', fontWeight: 'bold', color: 'var(--primary)', marginBottom: '4px' }}>Auto-Reply Admin</div>}
                      <div style={{ fontSize: '0.95rem' }}>{msg.text}</div>
                      <div style={{ fontSize: '0.7rem', opacity: 0.7, textAlign: 'right', marginTop: '5px' }}>{msg.time}</div>
                   </div>
-               ))}
+                  );
+               })}
             </div>
 
             <div style={{ padding: '15px', background: 'var(--bg-card)', borderTop: '1px solid var(--border-color)', display: 'flex', gap: '10px' }}>
@@ -1979,7 +2395,7 @@ const MarketplacePage = () => {
                         if(isNew) {
                            const newChatId = `${user.id}_${activeChat.product.id}`;
                            sendMessage(newChatId, activeChat.product.id, activeChat.product.name, activeChat.product.vendor, chatInput, false);
-                           setActiveChat(null); // Close active chat, it will appear in inbox
+                           setActiveChat({ id: newChatId, productId: activeChat.product.id, productName: activeChat.product.name, vendor: activeChat.product.vendor });
                            showToast(t('market_toast_msg_sent'));
                         } else {
                            sendMessage(activeChat.id, activeChat.productId, activeChat.productName, activeChat.vendor, chatInput, false); 
@@ -1995,7 +2411,7 @@ const MarketplacePage = () => {
                         if(isNew) {
                            const newChatId = `${user.id}_${activeChat.product.id}`;
                            sendMessage(newChatId, activeChat.product.id, activeChat.product.name, activeChat.product.vendor, chatInput, false);
-                           setActiveChat(null);
+                           setActiveChat({ id: newChatId, productId: activeChat.product.id, productName: activeChat.product.name, vendor: activeChat.product.vendor });
                            showToast(t('market_toast_msg_sent'));
                         } else {
                            sendMessage(activeChat.id, activeChat.productId, activeChat.productName, activeChat.vendor, chatInput, false); 

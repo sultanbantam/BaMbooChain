@@ -41,6 +41,8 @@ import {
   settlePaymentSandboxInFirestore
 } from '../../services/boomboom/boomboomPilotService';
 import { MessageSquare, Share2, Copy, Check, Radio, ExternalLink } from 'lucide-react';
+import { startEngineDokuCheckout } from '../../services/paymentEngineClient';
+import PaymentHistoryPanel from '../../components/PaymentHistoryPanel';
 
 const useIsMobile = () => {
   const [w, setW] = useState(typeof window !== 'undefined' ? window.innerWidth : 1200);
@@ -345,6 +347,27 @@ const BoomBookPage = () => {
     }
 
     const activeCode = activeBooking.instantCode || regenerateInstantCode();
+
+    if (selectedPayment === 'DOKU_ENGINE') {
+      try {
+        const { checkout } = await startEngineDokuCheckout({
+          sourceModule: 'boomboom',
+          productId: activeBooking.serviceType || 'BoomRide',
+          sourceRecordId: activeBooking.currentTripId || activeCode,
+          quantity: 1,
+          returnPath: '/boomboom/book'
+        });
+        window.location.assign(checkout.redirectUrl);
+        return;
+      } catch (err) {
+        if (err?.code === 'NEEDS_PRICING_CONFIG') {
+          alert('NEEDS_PRICING_CONFIG: Tarif resmi server BoomBoom belum dipublikasikan. Checkout DOKU belum diaktifkan untuk mencegah harga asumsi.');
+        } else {
+          alert(err.message || 'Gagal memulai pembayaran DOKU BoomBoom.');
+        }
+        return;
+      }
+    }
     
     // Validasi saldo jika pembayaran menggunakan BMC Token
     const rateToUse = selectedPayment === 'BMC' ? bmcRate : usdtRate;
@@ -1404,6 +1427,7 @@ const BoomBookPage = () => {
                   >
                     <option value="QRIS / Rupiah">QRIS Instant (Semua E-Wallet / Bank)</option>
                     <option value="Bank Transfer">Virtual Account / Transfer Bank Mandiri / BCA / BRI</option>
+                    <option value="DOKU_ENGINE">DOKU Checkout (Adapter Siap — NEEDS_PRICING_CONFIG)</option>
                     <option value="Tunai / Cash">Tunai Langsung Ke Pengemudi (Cash)</option>
                   </select>
                 </div>
@@ -1874,6 +1898,7 @@ const BoomBookPage = () => {
             )}
           </div>
         </div>
+        <PaymentHistoryPanel sourceModule="boomboom" title="Riwayat Pembayaran BoomBoom" />
       </div>
     </div>
   );

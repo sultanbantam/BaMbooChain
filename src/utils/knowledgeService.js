@@ -419,32 +419,13 @@ export const updateKnowledgeStatus = async ({ itemId, status, admin, adminNotes 
     });
   }
 
-  // Berikan reward ke user/kontributor jika disetujui
+  // Berikan reward ke user/kontributor melalui endpoint server-side jika disetujui
   if (status === 'approved') {
-    const itemDoc = await getDoc(doc(db, KNOWLEDGE_COLLECTION, itemId));
-    if (itemDoc.exists()) {
-      const itemData = itemDoc.data();
-      const contributorId = itemData.createdBy;
-      
-      if (contributorId && contributorId !== 'guest') {
-        const rewardAmount = 25.0;
-        const newTx = {
-          id: 'tx_' + Math.random().toString(36).substr(2, 9),
-          type: 'Earn',
-          amount: `+${rewardAmount}`,
-          date: new Intl.DateTimeFormat('fr-CA', { timeZone: 'Asia/Jakarta' }).format(new Date()),
-          status: 'Selesai',
-          description: `Reward Kontribusi Pengetahuan (Bambupedia)`
-        };
-        try {
-          await updateDoc(doc(db, "users", contributorId), {
-            bmcBalance: increment(rewardAmount),
-            transactions: arrayUnion(newTx)
-          });
-        } catch (err) {
-          console.error("Gagal mengirim reward ke kontributor:", err);
-        }
-      }
+    try {
+      const { serverKnowledgeReward } = await import('../services/bamboonomic/bamboonomicService');
+      await serverKnowledgeReward({ itemId });
+    } catch (err) {
+      console.error("Gagal mengirim reward pengetahuan via server:", err);
     }
   }
 };

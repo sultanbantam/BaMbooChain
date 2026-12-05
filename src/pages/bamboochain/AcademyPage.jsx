@@ -11,6 +11,8 @@ import { getPublicProductionOrigin } from '../../utils/shareUrl';
 import { useArticles } from '../../hooks/useFirestoreQueries';
 import { getAssetUrl } from '../../utils/assets';
 import { createKnowledgeItem } from '../../utils/knowledgeService';
+import { startEngineDokuCheckout } from '../../services/paymentEngineClient';
+import PaymentHistoryPanel from '../../components/PaymentHistoryPanel';
 
 const compressImage = (base64Str, maxWidth = 800, maxHeight = 800, quality = 0.6) => {
   return new Promise((resolve) => {
@@ -594,6 +596,14 @@ const AcademyPage = () => {
 
       const docRef = await addDoc(collection(db, "premium_materials"), newMat);
       console.log("✅ Metadata saved. Document ID:", docRef.id);
+      import('../../services/bamboonomic/bamboonomicService').then(({ submitBamboonomicEvent }) =>
+        submitBamboonomicEvent({
+          activityType: 'ACT07',
+          sourceModule: 'Academy',
+          sourceRecordId: docRef.id,
+          eventPayload: { title: newMatForm.title }
+        })
+      ).catch(() => {});
 
       // RAG: Sync to Knowledge Base for BambuBot
       try {
@@ -1678,6 +1688,26 @@ const AcademyPage = () => {
                       <a href={course.pdf} target="_blank" rel="noreferrer" style={{ background: 'var(--primary)', color: 'white', textDecoration: 'none', padding: '8px 16px', borderRadius: '20px', fontSize: '0.85rem', fontWeight: 'bold', display: 'inline-block' }}>
                         Akses Modul
                       </a>
+                    ) : course.isPaid && Number(course.priceIdr ?? course.price ?? 0) > 0 ? (
+                      <button
+                        onClick={async () => {
+                          try {
+                            const { checkout } = await startEngineDokuCheckout({
+                              sourceModule: 'academy',
+                              productId: course.id,
+                              sourceRecordId: course.id,
+                              quantity: 1,
+                              returnPath: '/academy'
+                            });
+                            window.location.assign(checkout.redirectUrl);
+                          } catch (err) {
+                            alert(err.message || 'Gagal memulai pembayaran kursus DOKU.');
+                          }
+                        }}
+                        style={{ background: 'var(--primary)', color: 'white', border: 'none', padding: '8px 16px', borderRadius: '20px', fontSize: '0.85rem', fontWeight: 'bold', cursor: 'pointer' }}
+                      >
+                        Beli Kursus (Rp {Number(course.priceIdr ?? course.price).toLocaleString('id-ID')})
+                      </button>
                     ) : (
                       <button onClick={() => handleStartLearn(course)} style={{ background: '#e6fcf5', color: 'var(--primary)', border: 'none', padding: '8px 16px', borderRadius: '20px', fontSize: '0.85rem', fontWeight: 'bold', cursor: 'pointer' }}>
                         Mulai Belajar
@@ -1691,6 +1721,7 @@ const AcademyPage = () => {
         </div>
 
         {/* CERTIFICATION SECTION */}
+        <PaymentHistoryPanel sourceModule="academy" title="Riwayat Pembayaran BaMbooChain Academy" />
         <div style={{ background: 'linear-gradient(135deg, #1b5e20, var(--primary))', borderRadius: '24px', padding: '30px', color: 'white', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '30px', boxShadow: '0 15px 40px rgba(12,166,120,0.2)', position: 'relative', overflow: 'hidden' }}>
           
           {/* Abstract background shapes */}

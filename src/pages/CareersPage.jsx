@@ -59,7 +59,7 @@ const CareersPage = () => {
         });
         alert('Lowongan berhasil diperbarui!');
       } else {
-        await addDoc(collection(db, 'career_job_posts'), {
+        const jobRef = await addDoc(collection(db, 'career_job_posts'), {
           ...jobForm,
           salary: `IDR ${jobForm.salaryMin} - ${jobForm.salaryMax}`,
           status: 'pending',
@@ -67,6 +67,16 @@ const CareersPage = () => {
           submittedByName: user?.username || 'Guest',
           createdAt: serverTimestamp()
         });
+        if (user?.id) {
+          import('../services/bamboonomic/bamboonomicService').then(({ submitBamboonomicEvent }) =>
+            submitBamboonomicEvent({
+              activityType: 'ACT11',
+              sourceModule: 'Careers',
+              sourceRecordId: jobRef.id,
+              eventPayload: { title: jobForm.title, kind: 'job' }
+            })
+          ).catch(() => {});
+        }
       }
       setJobSubmitted(true);
       setTimeout(() => {
@@ -88,13 +98,23 @@ const CareersPage = () => {
         await updateDoc(doc(db, 'career_demand_posts', editingDemandId), demandForm);
         alert('Kebutuhan berhasil diperbarui!');
       } else {
-        await addDoc(collection(db, 'career_demand_posts'), {
+        const demandRef = await addDoc(collection(db, 'career_demand_posts'), {
           ...demandForm,
           status: 'pending',
           submittedBy: user?.id || 'guest',
           submittedByName: user?.username || 'Guest',
           createdAt: serverTimestamp()
         });
+        if (user?.id) {
+          import('../services/bamboonomic/bamboonomicService').then(({ submitBamboonomicEvent }) =>
+            submitBamboonomicEvent({
+              activityType: 'ACT11',
+              sourceModule: 'Careers',
+              sourceRecordId: demandRef.id,
+              eventPayload: { title: demandForm.title, kind: 'demand' }
+            })
+          ).catch(() => {});
+        }
       }
       setDemandSubmitted(true);
       setTimeout(() => {

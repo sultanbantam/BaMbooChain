@@ -2,8 +2,6 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { getFirebaseAdmin } from '../_utils/firebaseAdmin.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'fallback_bamboochain_secret_key_123';
-
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
@@ -12,6 +10,11 @@ export default async function handler(req, res) {
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
+  }
+
+  const JWT_SECRET = process.env.JWT_SECRET;
+  if (!JWT_SECRET) {
+    return res.status(503).json({ error: 'Server configuration error: JWT_SECRET is not configured' });
   }
 
   if (req.method !== 'POST') {
@@ -47,12 +50,15 @@ export default async function handler(req, res) {
         return res.status(400).json({ success: false, message: 'Invalid auth code' });
       }
 
-      const firestoreUrl = `https://firestore.googleapis.com/v1/projects/bamboochain-official/databases/(default)/documents/users/${uid}`;
+      const firebaseProjectId = process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID;
+      const firestoreUrl = firebaseProjectId
+        ? `https://firestore.googleapis.com/v1/projects/${firebaseProjectId}/databases/(default)/documents/users/${uid}`
+        : null;
       let userName = 'BaMbooChain User';
       let walletAddress = '';
       
       try {
-        const fbRes = await fetch(firestoreUrl);
+        const fbRes = firestoreUrl ? await fetch(firestoreUrl) : { ok: false };
         if (fbRes.ok) {
           const userDoc = await fbRes.json();
           if (userDoc.fields && userDoc.fields.name) {
