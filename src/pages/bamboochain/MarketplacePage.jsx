@@ -8,6 +8,10 @@ import {
 } from 'lucide-react';
 import AdSpace from '../../components/AdSpace';
 import BackButton from '../../components/BackButton';
+import {
+  isPermanentProductImageUrl,
+  uploadMarketplaceProductImage,
+} from '../../utils/marketplaceImageUpload';
 import PayPalCheckoutModal from '../../components/PayPalCheckoutModal';
 import PaymentHistoryPanel from '../../components/PaymentHistoryPanel';
 import { createEngineOrder, captureEnginePayPalOrder, startEngineDuitkuCheckout, startEngineMidtransCheckout, fetchEngineOrderStatus } from '../../services/paymentEngineClient';
@@ -1018,13 +1022,25 @@ const MarketplacePage = () => {
       const vendorId = user?.username || user?.id || user?.uid || "admin";
       const timestamp = Date.now();
       
+      if (!newProduct.images || newProduct.images.length === 0) {
+        showToast("Unggah minimal 1 foto asli produk sebelum mendaftarkan produk.");
+        setIsUploadingProduct(false);
+        return;
+      }
+
       for (let i = 0; i < newProduct.images.length; i++) {
         const base64Img = newProduct.images[i];
-        const uploadedUrl = await uploadToCloudinary(base64Img);
+        const uploadedUrl = await uploadMarketplaceProductImage(base64Img, {
+          folder: 'marketplace_products',
+          vendorId,
+        });
         uploadedImageUrls.push(uploadedUrl);
       }
 
-      const finalImages = uploadedImageUrls.length > 0 ? uploadedImageUrls : ["https://images.unsplash.com/photo-1590059345003-34537330756e?auto=format&fit=crop&w=400"];
+      const finalImages = uploadedImageUrls.filter((u) => isPermanentProductImageUrl(u));
+      if (finalImages.length === 0) {
+        throw new Error("Tidak ada gambar produk permanen yang valid.");
+      }
 
       // Add dynamic prefix BMC{100 + X}
       const bmcNumber = 100 + fbProducts.length;
@@ -1114,12 +1130,7 @@ const MarketplacePage = () => {
   };
 
   const isValidImage = (imgStr) => {
-    if (!imgStr) return false;
-    if (typeof imgStr !== 'string') return false;
-    if (imgStr.trim() === '' || imgStr === 'null' || imgStr === 'undefined') return false;
-    if (imgStr.includes('fakepath')) return false;
-    // Basic URL validation or valid relative path checking can be added if needed, but for now rejecting empty/null/fakepath is enough
-    return true;
+    return isPermanentProductImageUrl(imgStr);
   };
 
   const hasValidImage = (p) => {

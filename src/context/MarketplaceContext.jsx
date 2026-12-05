@@ -3,6 +3,7 @@ import { getIdTokenResult, onIdTokenChanged } from 'firebase/auth';
 import { auth, db } from '../firebase/config';
 import { useAuth } from './AuthContext';
 import { subscribeMarketplaceOrdersWithClaims } from '../utils/marketplaceOrderAuth';
+import { sanitizeProductImagesForStorage } from '../utils/marketplaceImageUpload';
 import { 
   collection, 
   addDoc, 
@@ -125,20 +126,26 @@ export const MarketplaceProvider = ({ children }) => {
   }, [user]);
 
   const addProduct = async (newProduct) => {
+    const sanitizedImages = sanitizeProductImagesForStorage({
+      img: newProduct.img,
+      image: newProduct.image,
+      images: newProduct.images,
+    });
+
     const productPayload = {
       name: newProduct.name,
       description: newProduct.description || '',
       priceIdr: newProduct.priceIdr,
       category: newProduct.category,
-      image: newProduct.img || newProduct.image || (newProduct.images && newProduct.images[0]) || '',
+      image: sanitizedImages.image,
       stock: newProduct.stock || 10,
       vendor: user?.username || 'Unknown Vendor'
     };
 
     const firestoreData = {
       ...newProduct,
-      img: newProduct.img || newProduct.image || (newProduct.images && newProduct.images[0]) || '',
-      images: newProduct.images || (newProduct.img ? [newProduct.img] : []),
+      img: sanitizedImages.img,
+      images: sanitizedImages.images,
       vendor: user?.username || 'Unknown Vendor',
       shopId: user?.username || 'unknown',
       createdAt: serverTimestamp(),
@@ -321,17 +328,31 @@ export const MarketplaceProvider = ({ children }) => {
   };
 
   const updateProduct = async (productId, data) => {
+    let nextData = data;
+    if (data && ('img' in data || 'image' in data || 'images' in data)) {
+      const sanitized = sanitizeProductImagesForStorage({
+        img: data.img,
+        image: data.image,
+        images: data.images,
+      });
+      nextData = {
+        ...data,
+        ...(data.img !== undefined ? { img: sanitized.img } : {}),
+        ...(data.image !== undefined ? { image: sanitized.image } : {}),
+        ...(data.images !== undefined ? { images: sanitized.images } : {}),
+      };
+    }
     try {
       const response = await fetch(`/api/v1/market/products/${productId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data)
+        body: JSON.stringify(nextData)
       });
 
       if (response.ok) {
         console.log('[MarketplaceContext] Product updated via microservice API.');
         try {
-          await updateDoc(doc(db, "marketplace_products", productId), data);
+          await updateDoc(doc(db, "marketplace_products", productId), nextData);
         } catch (dbErr) {
           console.warn('[MarketplaceContext] Failed to update product in Firestore fallback:', dbErr);
         }
@@ -341,7 +362,7 @@ export const MarketplaceProvider = ({ children }) => {
     } catch (err) {
       console.warn('[MarketplaceContext] Microservice offline or error. Falling back to direct Firestore update:', err);
       try {
-        await updateDoc(doc(db, "marketplace_products", productId), data);
+        await updateDoc(doc(db, "marketplace_products", productId), nextData);
         return true;
       } catch (firestoreErr) {
         console.error('[MarketplaceContext] Direct Firestore fallback update failed:', firestoreErr);
