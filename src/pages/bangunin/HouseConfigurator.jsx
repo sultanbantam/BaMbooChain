@@ -150,7 +150,7 @@ export default function HouseConfigurator({ initialProject, onGoToMonitoring }) 
               <Sparkles size={14} style={{ marginRight: '6px' }} /> 3D Digital House Configurator & KPR BTN Simulator
             </div>
             <h1 style={{ fontSize: '2rem', fontWeight: '900', margin: '0 0 6px' }}>
-              Rancang Rumah Impian MBR & Simulasi KPR
+              Rancang Rumah Impian & Simulasi KPR
             </h1>
             <p style={{ color: 'rgba(255,255,255,0.85)', fontSize: '0.95rem', margin: 0, maxWidth: '650px' }}>
               Pilih tipe struktur arsitektur bambu / beton RISHAM, kustomisasi spesifikasi ruangan, dan dapatkan taksiran cicilan KPR FLPP Bank BTN secara transparan.
@@ -254,7 +254,7 @@ export default function HouseConfigurator({ initialProject, onGoToMonitoring }) 
                       cursor: 'pointer'
                     }}
                   >
-                    1 Lantai (Standar MBR)
+                    1 Lantai (Standar)
                   </button>
                   <button 
                     onClick={() => setFloors(2)}
@@ -538,7 +538,7 @@ export default function HouseConfigurator({ initialProject, onGoToMonitoring }) 
             {/* KPR Simulator Controls */}
             <div style={{ background: 'var(--bg-color)', padding: '16px', borderRadius: '16px', border: '1px solid var(--border-color)', marginBottom: '20px' }}>
               <h4 style={{ fontSize: '0.95rem', fontWeight: 'bold', color: 'var(--text-main)', margin: '0 0 14px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                🏦 Simulasi KPR Bank BTN (MBR FLPP)
+                🏦 Simulasi KPR Bank BTN (FLPP / Reguler)
               </h4>
 
               {/* Program Skema */}
@@ -592,7 +592,7 @@ export default function HouseConfigurator({ initialProject, onGoToMonitoring }) 
                     style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-main)', fontSize: '0.85rem' }}
                   >
                     <option value={1}>1% (Subsidi BTN)</option>
-                    <option value={5}>5% (Standar MBR)</option>
+                    <option value={5}>5% (Standar FLPP)</option>
                     <option value={10}>10%</option>
                     <option value={20}>20%</option>
                   </select>

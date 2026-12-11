@@ -4,9 +4,9 @@ import {
   ExternalLink, Layers, ArrowRight, Eye, Phone, Mail, User, 
   SlidersHorizontal, Sparkles, Home, FileText, ChevronRight, X,
   PlusCircle, Download, Printer, UploadCloud, Check, FileCheck,
-  AlertCircle, Compass, HardHat, Calendar, Landmark, Info
+  AlertCircle, Compass, HardHat, Calendar, Landmark, Info, AlertTriangle, ShieldAlert
 } from 'lucide-react';
-import { MBR_PROJECTS, GOVERNMENT_REPORTS_DATA } from '../../data/banguninData';
+import { MBR_PROJECTS, GOVERNMENT_REPORTS_DATA, getProjectLegality, getDeveloperTrackRecord } from '../../data/banguninData';
 
 const formatRupiah = (val) => {
   return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(val);
@@ -45,6 +45,7 @@ export default function HousingDatabase({ onSelectForConfigurator }) {
   const [selectedCity, setSelectedCity] = useState('ALL');
   const [selectedStatus, setSelectedStatus] = useState('ALL');
   const [selectedUnitType, setSelectedUnitType] = useState('ALL');
+  const [selectedTrackRecord, setSelectedTrackRecord] = useState('ALL'); // 'ALL' | 'CLEAN' | 'WARNING' | 'PROBLEMATIC'
   
   // Modals state
   const [selectedProject, setSelectedProject] = useState(null);
@@ -64,6 +65,10 @@ export default function HousingDatabase({ onSelectForConfigurator }) {
     address: '',
     status: 'CONSTRUCTION', // 'PLANNED' | 'CONSTRUCTION' | 'COMPLETED'
     permitNumber: '',
+    nibNumber: '',
+    ikpprNumber: '',
+    slfNumber: '',
+    shgbNumber: '',
     priceMin: 168000000,
     priceMax: 210000000,
     totalUnits: 100,
@@ -111,10 +116,12 @@ export default function HousingDatabase({ onSelectForConfigurator }) {
       const matchCity = selectedCity === 'ALL' || p.city === selectedCity;
       const matchStatus = selectedStatus === 'ALL' || p.status === selectedStatus;
       const matchType = selectedUnitType === 'ALL' || (p.unitTypes && p.unitTypes.some(t => t.toLowerCase().includes(selectedUnitType.toLowerCase())));
+      const trackRecord = getDeveloperTrackRecord(p);
+      const matchTrackRecord = selectedTrackRecord === 'ALL' || trackRecord?.status === selectedTrackRecord;
 
-      return matchSearch && matchProvince && matchCity && matchStatus && matchType;
+      return matchSearch && matchProvince && matchCity && matchStatus && matchType && matchTrackRecord;
     });
-  }, [projects, searchQuery, selectedProvince, selectedCity, selectedStatus, selectedUnitType]);
+  }, [projects, searchQuery, selectedProvince, selectedCity, selectedStatus, selectedUnitType, selectedTrackRecord]);
 
   // Handle image upload from file input
   const handleImageUpload = (e) => {
@@ -183,6 +190,19 @@ export default function HousingDatabase({ onSelectForConfigurator }) {
         email: newProject.email || 'developer@perumahanmbr.id',
         pic: newProject.pic || 'Pengembang Perumahan'
       },
+      legality: {
+        internal: [
+          { id: 'nib', name: 'NIB (Nomor Induk Berusaha) OSS-RBA', number: newProject.nibNumber || 'Menunggu Input', status: newProject.nibNumber ? 'VERIFIED' : 'PENDING', issuer: 'Kementerian Investasi / BKPM', validUntil: 'Berlaku Seumur Hidup Usaha' },
+          { id: 'akta', name: 'Akta Pendirian & SK Kemenkumham', number: 'Terlampir', status: 'VERIFIED', issuer: 'Kemenkumham RI', validUntil: 'Terdaftar Resmi' },
+          { id: 'sbu', name: 'SBU Jasa Konstruksi / IUJK', number: 'Terdaftar LPJK', status: 'VERIFIED', issuer: 'LPJK PUPR', validUntil: 'Aktif' }
+        ],
+        external: [
+          { id: 'ikppr', name: 'IKPPR / PKKPR (Kesesuaian Tata Ruang)', number: newProject.ikpprNumber || 'Dalam Proses', status: newProject.ikpprNumber ? 'VERIFIED' : 'PENDING', issuer: 'ATR/BPN & Pemda', notes: 'Verifikasi tata ruang' },
+          { id: 'pbg', name: 'PBG (Persetujuan Bangunan Gedung)', number: newProject.permitNumber || 'Dalam Proses', status: newProject.permitNumber ? 'VERIFIED' : 'PENDING', issuer: 'SIMBG / Pemda', notes: 'Izin mendirikan bangunan' },
+          { id: 'slf', name: 'SLF (Sertifikat Laik Fungsi)', number: newProject.slfNumber || 'Menunggu Konstruksi 100%', status: newProject.slfNumber ? 'VERIFIED' : 'PENDING', issuer: 'Dinas PUPR', notes: 'Kelaikan fungsi hunian' },
+          { id: 'sertifikat', name: 'Sertifikat Tanah Induk & Pecahan (SHGB/SHM)', number: newProject.shgbNumber || 'Terlampir', status: newProject.shgbNumber ? 'VERIFIED' : 'PENDING', issuer: 'ATR/BPN', notes: 'Sertifikat dengan pihak lain / bank' }
+        ]
+      },
       isUserUploaded: true
     };
 
@@ -221,7 +241,7 @@ export default function HousingDatabase({ onSelectForConfigurator }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <CheckCircle2 size={24} />
             <div>
-              <strong style={{ fontSize: '1rem' }}>Proyek Perumahan MBR Berhasil Didaftarkan!</strong>
+              <strong style={{ fontSize: '1rem' }}>Proyek Perumahan & Properti Berhasil Didaftarkan!</strong>
               <p style={{ margin: '2px 0 0', fontSize: '0.85rem', opacity: 0.95 }}>
                 Proyek Anda telah diverifikasi masuk ke dalam database nasional dan dapat langsung dicari, dikonfigurasi, serta diunduh brosur PDF-nya.
               </p>
@@ -247,10 +267,10 @@ export default function HousingDatabase({ onSelectForConfigurator }) {
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
           <div>
             <h2 style={{ fontSize: '1.5rem', fontWeight: '800', color: 'var(--text-main)', margin: '0 0 6px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Building2 color="#005BAA" size={28} /> Database Perumahan MBR Nasional Terverifikasi
+              <Building2 color="#005BAA" size={28} /> Database Perumahan & Properti Nasional Terverifikasi
             </h2>
             <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', margin: 0 }}>
-              Katalog resmi perumahan MBR di seluruh Indonesia berbasis konstruksi hijau bambu & beton modular ramah gempa dengan verifikasi legalitas PBG/SLF dan fasilitas unduh brosur PDF.
+              Katalog resmi perumahan dan properti di seluruh Indonesia berbasis konstruksi hijau bambu & beton modular ramah gempa dengan verifikasi legalitas PBG/SLF dan fasilitas unduh brosur PDF.
             </p>
           </div>
 
@@ -280,7 +300,7 @@ export default function HousingDatabase({ onSelectForConfigurator }) {
               onMouseEnter={e => e.currentTarget.style.transform = 'scale(1.02)'}
               onMouseLeave={e => e.currentTarget.style.transform = 'scale(1)'}
             >
-              <PlusCircle size={18} /> Daftarkan Proyek MBR
+              <PlusCircle size={18} /> Daftarkan Proyek Properti
             </button>
           </div>
         </div>
@@ -314,7 +334,7 @@ export default function HousingDatabase({ onSelectForConfigurator }) {
               transition: 'all 0.2s'
             }}
           >
-            <Home size={18} /> Sub-DB 1: Konsumen / Warga MBR
+            <Home size={18} /> Sub-DB 1: Konsumen / Pembeli Properti
           </button>
 
           <button
@@ -600,6 +620,30 @@ export default function HousingDatabase({ onSelectForConfigurator }) {
               <option value="Hybrid">Hybrid Eco-Bambu</option>
             </select>
           </div>
+
+          {/* Track Record / Developer Status Filter */}
+          <div>
+            <select
+              value={selectedTrackRecord}
+              onChange={e => setSelectedTrackRecord(e.target.value)}
+              style={{
+                width: '100%',
+                padding: '12px 14px',
+                borderRadius: '12px',
+                border: selectedTrackRecord === 'PROBLEMATIC' ? '1.5px solid #fa5252' : '1px solid var(--border-color)',
+                background: 'var(--bg-color)',
+                color: 'var(--text-main)',
+                fontSize: '0.9rem',
+                outline: 'none',
+                cursor: 'pointer'
+              }}
+            >
+              <option value="ALL">🛡️ Semua Rekam Jejak PT</option>
+              <option value="CLEAN">✅ Perusahaan Bersih & Aman</option>
+              <option value="WARNING">⚠️ Dalam Pengawasan Dokumen</option>
+              <option value="PROBLEMATIC">🚫 Bermasalah / Sengketa</option>
+            </select>
+          </div>
         </div>
 
         {/* Quick Search Tags */}
@@ -657,10 +701,10 @@ export default function HousingDatabase({ onSelectForConfigurator }) {
         }}>
           <AlertCircle size={48} color="#005BAA" style={{ margin: '0 auto 16px' }} />
           <h3 style={{ fontSize: '1.3rem', color: 'var(--text-main)', marginBottom: '8px' }}>
-            Tidak ada perumahan MBR yang cocok dengan pencarian "{searchQuery}"
+            Tidak ada perumahan/properti yang cocok dengan pencarian "{searchQuery}"
           </h3>
           <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', maxWidth: '500px', margin: '0 auto 20px' }}>
-            Anda dapat mereset filter atau langsung mendaftarkan perumahan MBR Anda ke database BaMbooChain.
+            Anda dapat mereset filter atau langsung mendaftarkan proyek perumahan Anda ke database BaMbooChain.
           </p>
           <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
             <button
@@ -750,21 +794,33 @@ export default function HousingDatabase({ onSelectForConfigurator }) {
                   </span>
                 </div>
 
-                <div style={{ position: 'absolute', bottom: '12px', right: '12px' }}>
-                  <span style={{ 
-                    background: 'rgba(12,166,120,0.9)', 
-                    color: '#fff', 
-                    fontSize: '0.75rem', 
-                    fontWeight: 'bold', 
-                    padding: '4px 10px', 
-                    borderRadius: '8px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    backdropFilter: 'blur(4px)'
-                  }}>
-                    <ShieldCheck size={14} /> Legal PBG/SLF
-                  </span>
+                <div style={{ position: 'absolute', bottom: '12px', right: '12px', display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                  {(() => {
+                    const tr = getDeveloperTrackRecord(project);
+                    const leg = getProjectLegality(project);
+                    const verifiedCount = [...leg.internal, ...leg.external].filter(d => d.status === 'VERIFIED').length;
+                    const totalDocs = leg.internal.length + leg.external.length;
+                    const trBg = tr.status === 'PROBLEMATIC' ? 'rgba(224,49,49,0.92)' : tr.status === 'WARNING' ? 'rgba(245,159,0,0.92)' : 'rgba(12,166,120,0.92)';
+                    return (
+                      <>
+                        <span style={{
+                          background: trBg,
+                          color: '#fff',
+                          fontSize: '0.72rem',
+                          fontWeight: 'bold',
+                          padding: '4px 10px',
+                          borderRadius: '8px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          backdropFilter: 'blur(4px)'
+                        }}>
+                          {tr.status === 'PROBLEMATIC' ? <ShieldAlert size={13} /> : tr.status === 'WARNING' ? <AlertTriangle size={13} /> : <ShieldCheck size={13} />}
+                          {tr.status === 'PROBLEMATIC' ? 'PT Bermasalah' : tr.status === 'WARNING' ? 'Pengawasan' : `PT Bersih (${verifiedCount}/${totalDocs} Legal)`}
+                        </span>
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -1016,6 +1072,89 @@ export default function HousingDatabase({ onSelectForConfigurator }) {
               </div>
             </div>
 
+            {/* Audit Rekam Jejak Developer & Legalitas Internal/Eksternal */}
+            {(() => {
+              const track = getDeveloperTrackRecord(selectedProject);
+              const legality = getProjectLegality(selectedProject);
+              const isRisky = track.status === 'PROBLEMATIC';
+              const isWarn = track.status === 'WARNING';
+              const statusColor = isRisky ? '#e03131' : isWarn ? '#e67700' : '#0ca678';
+              const statusBg = isRisky ? 'rgba(224,49,49,0.08)' : isWarn ? 'rgba(245,159,0,0.08)' : 'rgba(12,166,120,0.08)';
+
+              const renderDocStatus = (st) => {
+                if (st === 'VERIFIED') return <span style={{ fontSize: '0.72rem', fontWeight: 'bold', color: '#0ca678', background: 'rgba(12,166,120,0.12)', padding: '2px 8px', borderRadius: '6px' }}>Terverifikasi</span>;
+                if (st === 'PENDING') return <span style={{ fontSize: '0.72rem', fontWeight: 'bold', color: '#e67700', background: 'rgba(245,159,0,0.12)', padding: '2px 8px', borderRadius: '6px' }}>Dalam Proses</span>;
+                return <span style={{ fontSize: '0.72rem', fontWeight: 'bold', color: '#e03131', background: 'rgba(224,49,49,0.12)', padding: '2px 8px', borderRadius: '6px' }}>Bermasalah / Belum Ada</span>;
+              };
+
+              return (
+                <div style={{ marginBottom: '24px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  {/* Rekam Jejak Perusahaan */}
+                  <div style={{
+                    background: statusBg,
+                    border: `1.5px solid ${statusColor}`,
+                    borderRadius: '16px',
+                    padding: '16px 18px'
+                  }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '8px' }}>
+                      <strong style={{ fontSize: '0.95rem', color: statusColor, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        {isRisky ? <ShieldAlert size={18} /> : isWarn ? <AlertTriangle size={18} /> : <ShieldCheck size={18} />}
+                        Status Rekam Jejak Perusahaan: {track.label}
+                      </strong>
+                      <span style={{ fontSize: '0.8rem', fontWeight: 'bold', color: statusColor }}>
+                        Skor Kepatuhan: {track.score}/100 • Sengketa Aktif: {track.activeDisputes}
+                      </span>
+                    </div>
+                    <p style={{ margin: '0 0 8px', fontSize: '0.85rem', color: 'var(--text-main)', lineHeight: '1.5' }}>
+                      {track.summary}
+                    </p>
+                    <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                      <span>SLIK Korporasi: <strong>{track.slikDeveloperStatus}</strong></span>
+                      <span>Serah Terima Tepat Waktu: <strong>{track.onTimeHandoverRate}%</strong></span>
+                      <span>Audit Terakhir: <strong>{track.lastAuditedAt}</strong></span>
+                    </div>
+                  </div>
+
+                  {/* Legalitas Internal & Eksternal */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
+                    <div style={{ background: 'var(--bg-color)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '14px' }}>
+                      <h5 style={{ margin: '0 0 10px', fontSize: '0.88rem', fontWeight: '800', color: 'var(--text-main)' }}>
+                        🏢 Legalitas Internal Perusahaan
+                      </h5>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        {legality.internal.map(doc => (
+                          <div key={doc.id} style={{ borderBottom: '1px dashed var(--border-color)', paddingBottom: '6px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                              <span style={{ fontSize: '0.8rem', fontWeight: '700', color: 'var(--text-main)' }}>{doc.name}</span>
+                              {renderDocStatus(doc.status)}
+                            </div>
+                            <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>{doc.number} • {doc.issuer}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div style={{ background: 'var(--bg-color)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '14px' }}>
+                      <h5 style={{ margin: '0 0 10px', fontSize: '0.88rem', fontWeight: '800', color: 'var(--text-main)' }}>
+                        📜 Legalitas Eksternal (IKPPR, PBG, SLF & Sertifikat)
+                      </h5>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        {legality.external.map(doc => (
+                          <div key={doc.id} style={{ borderBottom: '1px dashed var(--border-color)', paddingBottom: '6px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                              <span style={{ fontSize: '0.8rem', fontWeight: '700', color: 'var(--text-main)' }}>{doc.name}</span>
+                              {renderDocStatus(doc.status)}
+                            </div>
+                            <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>{doc.number} • {doc.notes || doc.issuer}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* PDF Brochure & Legal Documents Section */}
             <div style={{
               background: 'var(--bg-secondary)',
@@ -1207,7 +1346,7 @@ export default function HousingDatabase({ onSelectForConfigurator }) {
                     🏢 BAMBOOCHAIN • BANGUNIN
                   </div>
                   <div style={{ fontSize: '0.85rem', color: '#555', fontWeight: '600' }}>
-                    LEMBAR FAKTA & BROSUR RESMI PERUMAHAN MBR NASIONAL
+                    LEMBAR FAKTA & BROSUR RESMI PERUMAHAN & PROPERTI NASIONAL
                   </div>
                 </div>
                 <div style={{ textAlign: 'right', fontSize: '0.75rem', color: '#666' }}>
@@ -1522,6 +1661,45 @@ export default function HousingDatabase({ onSelectForConfigurator }) {
                       placeholder="PBG-320108-2026-XXXX"
                       value={newProject.permitNumber}
                       onChange={e => setNewProject({ ...newProject, permitNumber: e.target.value })}
+                      style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid var(--border-color)', background: 'var(--bg-color)', color: 'var(--text-main)', fontSize: '0.85rem' }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: '600' }}>
+                      NIB Perusahaan (Internal)
+                    </label>
+                    <input 
+                      type="text"
+                      placeholder="912010XXXXXXXX"
+                      value={newProject.nibNumber}
+                      onChange={e => setNewProject({ ...newProject, nibNumber: e.target.value })}
+                      style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid var(--border-color)', background: 'var(--bg-color)', color: 'var(--text-main)', fontSize: '0.85rem' }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: '600' }}>
+                      No. IKPPR / PKKPR (Tata Ruang)
+                    </label>
+                    <input 
+                      type="text"
+                      placeholder="PKKPR-XXXX-2026"
+                      value={newProject.ikpprNumber}
+                      onChange={e => setNewProject({ ...newProject, ikpprNumber: e.target.value })}
+                      style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid var(--border-color)', background: 'var(--bg-color)', color: 'var(--text-main)', fontSize: '0.85rem' }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: '600' }}>
+                      No. SHGB / Sertifikat Pihak Lain
+                    </label>
+                    <input 
+                      type="text"
+                      placeholder="SHGB-BPN-XXXX"
+                      value={newProject.shgbNumber}
+                      onChange={e => setNewProject({ ...newProject, shgbNumber: e.target.value })}
                       style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid var(--border-color)', background: 'var(--bg-color)', color: 'var(--text-main)', fontSize: '0.85rem' }}
                     />
                   </div>

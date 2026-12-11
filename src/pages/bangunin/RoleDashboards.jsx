@@ -349,13 +349,13 @@ export default function RoleDashboards({ currentRole = 'CONSUMER', onChangeRole 
             <div style={{ background: 'var(--bg-card)', padding: '20px', borderRadius: '18px', border: '1px solid var(--border-color)' }}>
               <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 'bold' }}>Penyaluran FLPP Bank BTN</span>
               <h4 style={{ fontSize: '1.3rem', fontWeight: '900', color: '#005BAA', margin: '4px 0' }}>Rp 68,4 Miliar</h4>
-              <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>412 Debitur MBR Aktif (Bunga 5% Fixed)</span>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>412 Debitur Aktif (Bunga 5% Fixed)</span>
             </div>
 
             <div style={{ background: 'var(--bg-card)', padding: '20px', borderRadius: '18px', border: '1px solid var(--border-color)' }}>
               <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 'bold' }}>NPL Rate (Kredit Macet)</span>
               <h4 style={{ fontSize: '1.3rem', fontWeight: '900', color: '#0ca678', margin: '4px 0' }}>0.00% (Zero NPL)</h4>
-              <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Didukung Ekosistem Living Warga MBR</span>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Didukung Ekosistem Living Warga</span>
             </div>
 
             <div style={{ background: 'var(--bg-card)', padding: '20px', borderRadius: '18px', border: '1px solid var(--border-color)', borderLeft: '4px solid #005BAA' }}>
@@ -572,13 +572,13 @@ export default function RoleDashboards({ currentRole = 'CONSUMER', onChangeRole 
             border: '1px solid var(--border-color)'
           }}>
             <h4 style={{ fontSize: '1.05rem', fontWeight: 'bold', color: 'var(--text-main)', margin: '0 0 14px' }}>
-              Status Operasional Layanan Komunitas MBR
+              Status Operasional Layanan Komunitas Kawasan
             </h4>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '14px' }}>
               <div style={{ padding: '14px', borderRadius: '14px', background: 'var(--bg-color)', border: '1px solid var(--border-color)' }}>
                 <span style={{ fontSize: '0.75rem', fontWeight: 'bold', color: 'var(--text-muted)' }}>AMBULANS 24 JAM (GRATIS)</span>
                 <div style={{ fontSize: '0.95rem', fontWeight: 'bold', color: '#0ca678', margin: '4px 0' }}>Siaga 2 Unit (Masjid & Yayasan)</div>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Bebas biaya bagi seluruh warga MBR terdaftar</span>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Bebas biaya bagi seluruh warga terdaftar</span>
               </div>
               <div style={{ padding: '14px', borderRadius: '14px', background: 'var(--bg-color)', border: '1px solid var(--border-color)' }}>
                 <span style={{ fontSize: '0.75rem', fontWeight: 'bold', color: 'var(--text-muted)' }}>POSYANDU BALITA & LANSIA</span>
