@@ -3,9 +3,9 @@ import {
   HardHat, MapPin, CheckCircle2, Clock, Camera, ShieldCheck, ShieldAlert, 
   ExternalLink, Download, FileText, Upload, AlertCircle, Eye, 
   ChevronRight, Sparkles, Check, Hash, RefreshCw, BarChart3, 
-  Wrench, TrendingUp, AlertTriangle, Shield, Plus, X
+  Wrench, TrendingUp, AlertTriangle, Shield, Plus, X, Gavel, Star, Hammer
 } from 'lucide-react';
-import { MOCK_UNIT_MONITORING, MOCK_BMW_TRACKING, MOCK_WARRANTY_CLAIMS } from '../../data/banguninData';
+import { MOCK_UNIT_MONITORING, MOCK_BMW_TRACKING, MOCK_WARRANTY_CLAIMS, LOCAL_CONTRACTORS, MOCK_RENOVATION_TENDERS } from '../../data/banguninData';
 
 const formatRupiah = (val) => {
   return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(val);
@@ -18,7 +18,7 @@ export default function ConstructionMonitoring({ currentUserRole = 'CONSUMER' })
   const [showVerifyModal, setShowVerifyModal] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
 
-  // V2.0 Tab State: 'MILESTONES' | 'BMW' | 'WARRANTY'
+  // V2.0 Tab State: 'MILESTONES' | 'BMW' | 'WARRANTY' | 'RENOVATION'
   const [monitoringTab, setMonitoringTab] = useState('MILESTONES');
 
   // V2.0 Warranty Claims State
@@ -27,6 +27,65 @@ export default function ConstructionMonitoring({ currentUserRole = 'CONSUMER' })
   const [newClaimTitle, setNewClaimTitle] = useState('');
   const [newClaimCategory, setNewClaimCategory] = useState('Atap & Saluran Air');
   const [newClaimDesc, setNewClaimDesc] = useState('');
+
+  // After-Sales Renovation & Contractor Auction State (Out-of-Warranty)
+  const [renovationTenders, setRenovationTenders] = useState(MOCK_RENOVATION_TENDERS);
+  const [showAddTenderModal, setShowAddTenderModal] = useState(false);
+  const [newTenderTitle, setNewTenderTitle] = useState('');
+  const [newTenderCategory, setNewTenderCategory] = useState('Renovasi Eksterior & Kanopi');
+  const [newTenderBudget, setNewTenderBudget] = useState(5000000);
+  const [newTenderDesc, setNewTenderDesc] = useState('');
+  const [newTenderPhoto, setNewTenderPhoto] = useState('https://images.unsplash.com/photo-1581094794329-c8112a89af12?auto=format&fit=crop&w=800&q=80');
+
+  const handleTenderPhotoUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => setNewTenderPhoto(reader.result);
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleCreateTender = (e) => {
+    e.preventDefault();
+    if (!newTenderTitle.trim() || !newTenderDesc.trim()) return;
+    const created = {
+      id: `ren-${Date.now()}`,
+      unitId: unitData.unitId,
+      title: newTenderTitle.trim(),
+      category: newTenderCategory,
+      description: newTenderDesc.trim(),
+      budgetEstimate: Number(newTenderBudget) || 5000000,
+      photoUrl: newTenderPhoto,
+      createdAt: 'Hari Ini',
+      status: 'OPEN_BIDDING',
+      selectedBidId: null,
+      bids: [
+        {
+          id: `bid-${Date.now()}-1`,
+          contractorId: LOCAL_CONTRACTORS[0].id,
+          contractorName: LOCAL_CONTRACTORS[0].name,
+          rating: LOCAL_CONTRACTORS[0].rating,
+          bidAmount: Math.round((Number(newTenderBudget) || 5000000) * 0.92),
+          durationDays: 4,
+          warrantyDays: LOCAL_CONTRACTORS[0].warrantyDays,
+          notes: 'Penawaran otomatis mitra terdekat: survei lokasi gratis & garansi pengerjaan resmi.'
+        }
+      ]
+    };
+    setRenovationTenders(prev => [created, ...prev]);
+    setShowAddTenderModal(false);
+    setNewTenderTitle('');
+    setNewTenderDesc('');
+    alert('📢 Dokumentasi kerusakan & paket lelang renovasi berhasil dipublikasikan ke kontraktor lokal!');
+  };
+
+  const handleAwardBid = (tenderId, bidId, contractorName) => {
+    setRenovationTenders(prev => prev.map(t => (
+      t.id === tenderId ? { ...t, status: 'AWARDED', selectedBidId: bidId } : t
+    )));
+    alert(`🏆 Kontraktor "${contractorName}" dipilih sebagai pemenang lelang! Kontrak kerja & jadwal survei telah dikirim.`);
+  };
 
   // New Update Form State (For Developer)
   const [newUpdateNotes, setNewUpdateNotes] = useState('');
@@ -255,6 +314,26 @@ export default function ConstructionMonitoring({ currentUserRole = 'CONSUMER' })
           }}
         >
           <ShieldAlert size={18} /> 3. Jaminan Pembangunan
+        </button>
+
+        <button
+          onClick={() => setMonitoringTab('RENOVATION')}
+          style={{
+            padding: '12px 16px',
+            borderRadius: '12px',
+            border: 'none',
+            background: monitoringTab === 'RENOVATION' ? '#0ca678' : 'transparent',
+            color: monitoringTab === 'RENOVATION' ? '#fff' : 'var(--text-main)',
+            fontWeight: 'bold',
+            fontSize: '0.85rem',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '8px'
+          }}
+        >
+          <Gavel size={18} /> 4. Renovasi & Lelang Kontraktor
         </button>
       </div>
 
@@ -580,6 +659,296 @@ export default function ConstructionMonitoring({ currentUserRole = 'CONSUMER' })
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* VIEW 4: AFTER-SALES RENOVASI & LELANG KONTRAKTOR LOKAL (DI LUAR GARANSI) */}
+      {monitoringTab === 'RENOVATION' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          {/* Header Banner */}
+          <div style={{
+            background: 'linear-gradient(135deg, rgba(12,166,120,0.08), rgba(0,91,170,0.08))',
+            border: '1px solid rgba(12,166,120,0.35)',
+            borderRadius: '20px',
+            padding: '24px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '16px'
+          }}>
+            <div style={{ maxWidth: '680px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#0ca678', fontWeight: 'bold', fontSize: '0.85rem', marginBottom: '6px' }}>
+                <Hammer size={18} /> After-Sales Service (Di Luar Jaminan Developer)
+              </div>
+              <h3 style={{ fontSize: '1.3rem', fontWeight: '900', color: 'var(--text-main)', margin: '0 0 6px' }}>
+                Dokumentasi Kerusakan & Lelang Terbuka Kontraktor Lokal
+              </h3>
+              <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)', lineHeight: '1.5' }}>
+                Butuh renovasi atau perbaikan di luar masa garansi developer? Dokumentasikan kebutuhan/kerusakan rumah Anda, masukkan ke papan lelang aplikasi, dan biarkan kontraktor lokal terkurasi di sekitar perumahan bersaing memberikan penawaran terbaik.
+              </p>
+            </div>
+
+            <button
+              onClick={() => setShowAddTenderModal(true)}
+              style={{
+                background: 'linear-gradient(135deg, #0ca678, #087f5b)',
+                color: '#fff',
+                border: 'none',
+                padding: '12px 20px',
+                borderRadius: '14px',
+                fontWeight: 'bold',
+                fontSize: '0.88rem',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                boxShadow: '0 4px 12px rgba(12,166,120,0.28)'
+              }}
+            >
+              <Plus size={18} /> Dokumentasikan & Buka Lelang
+            </button>
+          </div>
+
+          {/* Kontraktor Lokal Terkurasi */}
+          <div style={{ background: 'var(--bg-card)', padding: '20px', borderRadius: '20px', border: '1px solid var(--border-color)' }}>
+            <h4 style={{ fontSize: '1rem', fontWeight: '800', color: 'var(--text-main)', margin: '0 0 12px' }}>
+              Kontraktor Lokal Terkurasi di Wilayah Kawasan ({LOCAL_CONTRACTORS.length} Mitra Aktif)
+            </h4>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' }}>
+              {LOCAL_CONTRACTORS.map(ctr => (
+                <div key={ctr.id} style={{ background: 'var(--bg-color)', padding: '14px', borderRadius: '14px', border: '1px solid var(--border-color)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px', marginBottom: '6px' }}>
+                    <strong style={{ fontSize: '0.88rem', color: 'var(--text-main)' }}>{ctr.name}</strong>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.78rem', fontWeight: 'bold', color: '#f59f00' }}>
+                      <Star size={14} fill="#f59f00" /> {ctr.rating}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '4px' }}>{ctr.specialty}</div>
+                  <div style={{ fontSize: '0.74rem', color: '#005BAA', fontWeight: '600' }}>
+                    {ctr.area} • {ctr.completedJobs} Proyek • Garansi {ctr.warrantyDays} Hari
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Daftar Paket Lelang Renovasi */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            {renovationTenders.map(tender => (
+              <div key={tender.id} style={{ background: 'var(--bg-card)', padding: '22px', borderRadius: '20px', border: '1px solid var(--border-color)' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '18px', marginBottom: '16px' }}>
+                  <div>
+                    <img
+                      src={tender.photoUrl}
+                      alt={tender.title}
+                      style={{ width: '100%', height: '180px', objectFit: 'cover', borderRadius: '14px', border: '1px solid var(--border-color)' }}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
+                        <span style={{ fontSize: '0.75rem', fontWeight: 'bold', padding: '4px 10px', borderRadius: '8px', background: 'rgba(0,91,170,0.1)', color: '#005BAA' }}>
+                          {tender.category}
+                        </span>
+                        <span style={{
+                          fontSize: '0.75rem',
+                          fontWeight: 'bold',
+                          padding: '4px 10px',
+                          borderRadius: '8px',
+                          background: tender.status === 'AWARDED' ? 'rgba(12,166,120,0.12)' : 'rgba(245,159,0,0.12)',
+                          color: tender.status === 'AWARDED' ? '#0ca678' : '#e67700'
+                        }}>
+                          {tender.status === 'AWARDED' ? 'Pemenang Terpilih ✅' : `Lelang Terbuka (${tender.bids.length} Penawaran)`}
+                        </span>
+                      </div>
+                      <h4 style={{ fontSize: '1.1rem', fontWeight: '800', color: 'var(--text-main)', margin: '0 0 6px' }}>
+                        {tender.title}
+                      </h4>
+                      <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', margin: '0 0 10px', lineHeight: '1.5' }}>
+                        {tender.description}
+                      </p>
+                    </div>
+                    <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', fontSize: '0.82rem', color: 'var(--text-main)' }}>
+                      <span>Pagu Estimasi: <strong style={{ color: '#005BAA' }}>{formatRupiah(tender.budgetEstimate)}</strong></span>
+                      <span>Diposting: <strong>{tender.createdAt}</strong></span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Penawaran Masuk */}
+                <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '14px' }}>
+                  <strong style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-main)', marginBottom: '10px' }}>
+                    Penawaran Kontraktor Lokal ({tender.bids.length}):
+                  </strong>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '10px' }}>
+                    {tender.bids.map(bid => {
+                      const isWinner = tender.selectedBidId === bid.id;
+                      return (
+                        <div key={bid.id} style={{
+                          background: isWinner ? 'rgba(12,166,120,0.08)' : 'var(--bg-color)',
+                          border: isWinner ? '2px solid #0ca678' : '1px solid var(--border-color)',
+                          borderRadius: '14px',
+                          padding: '14px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between',
+                          gap: '10px'
+                        }}>
+                          <div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                              <strong style={{ fontSize: '0.88rem', color: 'var(--text-main)' }}>{bid.contractorName}</strong>
+                              <span style={{ fontSize: '0.78rem', fontWeight: 'bold', color: '#f59f00' }}>★ {bid.rating}</span>
+                            </div>
+                            <div style={{ fontSize: '1.05rem', fontWeight: '900', color: '#0ca678', marginBottom: '4px' }}>
+                              {formatRupiah(bid.bidAmount)}
+                            </div>
+                            <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginBottom: '6px' }}>
+                              Estimasi: {bid.durationDays} Hari • Garansi Kerja: {bid.warrantyDays} Hari
+                            </div>
+                            <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-main)', lineHeight: '1.4' }}>
+                              "{bid.notes}"
+                            </p>
+                          </div>
+
+                          {tender.status === 'OPEN_BIDDING' ? (
+                            <button
+                              onClick={() => handleAwardBid(tender.id, bid.id, bid.contractorName)}
+                              style={{
+                                width: '100%',
+                                padding: '9px 12px',
+                                borderRadius: '10px',
+                                border: 'none',
+                                background: '#005BAA',
+                                color: '#fff',
+                                fontWeight: 'bold',
+                                fontSize: '0.8rem',
+                                cursor: 'pointer'
+                              }}
+                            >
+                              Pilih Pemenang Lelang
+                            </button>
+                          ) : isWinner ? (
+                            <span style={{ textAlign: 'center', fontSize: '0.8rem', fontWeight: 'bold', color: '#0ca678' }}>
+                              ✅ Kontraktor Terpilih
+                            </span>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ADD RENOVATION TENDER MODAL */}
+      {showAddTenderModal && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          background: 'rgba(0,0,0,0.6)',
+          backdropFilter: 'blur(6px)',
+          zIndex: 100020,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '20px'
+        }}>
+          <form onSubmit={handleCreateTender} style={{
+            background: 'var(--bg-card)',
+            borderRadius: '24px',
+            border: '1px solid var(--border-color)',
+            width: '100%',
+            maxWidth: '540px',
+            padding: '28px',
+            boxShadow: '0 20px 60px rgba(0,0,0,0.3)'
+          }}>
+            <h3 style={{ fontSize: '1.25rem', fontWeight: '900', color: 'var(--text-main)', margin: '0 0 6px' }}>
+              Dokumentasi Kerusakan & Buka Lelang Renovasi
+            </h3>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', margin: '0 0 16px' }}>
+              Unggah foto kondisi lapangan & estimasi anggaran agar kontraktor lokal di sekitar perumahan dapat mengajukan penawaran.
+            </p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '20px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 'bold', marginBottom: '4px' }}>Kategori Pekerjaan</label>
+                <select
+                  value={newTenderCategory}
+                  onChange={e => setNewTenderCategory(e.target.value)}
+                  style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid var(--border-color)', background: 'var(--bg-color)', color: 'var(--text-main)' }}
+                >
+                  <option value="Renovasi Eksterior & Kanopi">Renovasi Eksterior & Kanopi</option>
+                  <option value="Atap & Anti Bocor">Atap, Baja Ringan & Anti Bocor</option>
+                  <option value="Dapur & Plumbing">Dapur, Keramik & Plumbing</option>
+                  <option value="Pagar & Taman Bambu">Pagar & Taman Eco-Bambu</option>
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 'bold', marginBottom: '4px' }}>Judul Pekerjaan / Kerusakan *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Contoh: Ganti Plafon Ruang Tamu & Cat Ulang"
+                  value={newTenderTitle}
+                  onChange={e => setNewTenderTitle(e.target.value)}
+                  style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid var(--border-color)', background: 'var(--bg-color)', color: 'var(--text-main)' }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 'bold', marginBottom: '4px' }}>Pagu Anggaran Estimasi (Rp)</label>
+                <input
+                  type="number"
+                  min={500000}
+                  step={250000}
+                  value={newTenderBudget}
+                  onChange={e => setNewTenderBudget(e.target.value)}
+                  style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid var(--border-color)', background: 'var(--bg-color)', color: 'var(--text-main)' }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 'bold', marginBottom: '4px' }}>Upload Foto Dokumentasi Kerusakan</label>
+                <input type="file" accept="image/*" onChange={handleTenderPhotoUpload} style={{ fontSize: '0.8rem' }} />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 'bold', marginBottom: '4px' }}>Deskripsi Detail Kebutuhan *</label>
+                <textarea
+                  rows={3}
+                  required
+                  placeholder="Jelaskan ukuran area, kondisi kerusakan, dan target waktu..."
+                  value={newTenderDesc}
+                  onChange={e => setNewTenderDesc(e.target.value)}
+                  style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid var(--border-color)', background: 'var(--bg-color)', color: 'var(--text-main)' }}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button
+                type="button"
+                onClick={() => setShowAddTenderModal(false)}
+                style={{ padding: '10px 18px', borderRadius: '10px', border: '1px solid var(--border-color)', background: 'transparent', color: 'var(--text-main)', fontWeight: 'bold', cursor: 'pointer' }}
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                style={{ padding: '10px 20px', borderRadius: '10px', border: 'none', background: '#0ca678', color: '#fff', fontWeight: 'bold', cursor: 'pointer' }}
+              >
+                Publikasikan ke Lelang
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

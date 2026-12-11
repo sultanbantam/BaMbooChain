@@ -172,7 +172,7 @@ const Navbar = () => {
       bgLight: isDark ? 'rgba(245, 158, 11, 0.15)' : 'rgba(245, 158, 11, 0.08)',
       badge: language === 'en' ? '6 Features' : language === 'ja' ? '6機能' : '6 Fitur',
       items: [
-        { label: '🏢 BangunIn (Rumah MBR)', path: '/bangunin', icon: <Building2 size={18} />, desc: language === 'en' ? 'Eco-housing for low-income communities' : 'Inovasi rumah rakyat berbasis komposit bambu' },
+        { label: '🏢 BangunIn (Properti & Perumahan)', path: '/bangunin', icon: <Building2 size={18} />, desc: language === 'en' ? 'Eco-housing & property ecosystem' : 'Ekosistem perumahan & properti untuk semua pengembang' },
         { label: '🚀 BoomBoom Mobility', path: '/boomboom', icon: <Car size={18} />, desc: language === 'en' ? 'EV green mobility fleet & booking' : 'Layanan transportasi listrik & armada hijau' },
         { label: t('feature_marketplace'), path: '/bamboochain/marketplace', icon: <ShoppingCart size={18} />, desc: language === 'en' ? 'High-value bamboo derivative marketplace' : 'Bursa produk olahan & kerajinan bernilai tinggi' },
         { label: t('feature_supply_chain'), path: '/bamboochain/supply-chain', icon: <Truck size={18} />, desc: language === 'en' ? 'Verified bamboo logistics & custody' : 'Rantai pasok logistik bambu terverifikasi' },
@@ -197,7 +197,7 @@ const Navbar = () => {
     { label: t('nav_home'), path: '/', icon: <Home size={15} /> },
     { label: '🚗 BoomBoom', path: '/boomboom', icon: <Car size={15} /> },
     { label: '🦇 Cibarani Guano', path: '/cibarani-guano', icon: <Leaf size={15} /> },
-    { label: '🏗️ BangunIn MBR', path: '/bangunin', icon: <Building2 size={15} /> },
+    { label: '🏗️ BangunIn', path: '/bangunin', icon: <Building2 size={15} /> },
     { label: '🌿 Tobat Ekologi', path: '/tobat-ekologi', icon: <TreeDeciduous size={15} /> },
     { label: '📊 WaniPiro?', path: '/wanipiro', icon: <TrendingUp size={15} /> },
   ];
@@ -638,7 +638,7 @@ const Navbar = () => {
               <Link to="/cibarani-guano" style={{ fontSize: '0.82rem', color: '#047857', textDecoration: 'none', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '4px' }}>🦇 Cibarani Guano</Link>
               <Link to="/cibarani" style={{ fontSize: '0.82rem', color: '#065f46', textDecoration: 'none', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '4px' }}>🏕️ Cibarani Weekend</Link>
               <Link to="/cekkes" style={{ fontSize: '0.82rem', color: '#10b981', textDecoration: 'none', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '4px' }}>🩺 ceKKes</Link>
-              <Link to="/bangunin" style={{ fontSize: '0.82rem', color: '#005BAA', textDecoration: 'none', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '4px' }}>🏢 BangunIn MBR</Link>
+              <Link to="/bangunin" style={{ fontSize: '0.82rem', color: '#005BAA', textDecoration: 'none', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '4px' }}>🏢 BangunIn</Link>
               <Link to="/wanipiro" style={{ fontSize: '0.82rem', color: 'var(--primary)', textDecoration: 'none', fontWeight: 'bold' }}>WaniPiro?</Link>
               
               {/* bambuNUSA DROPDOWN */}

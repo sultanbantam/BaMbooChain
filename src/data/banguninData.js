@@ -415,6 +415,40 @@ export const MBR_PROJECTS = [
       email: 'kontak@borneomahakam.co.id',
       pic: 'Bayu Prasetyo'
     }
+  },
+  {
+    id: 'proj-demo-problematic',
+    name: 'Cluster Contoh Sengketa (Simulasi Audit)',
+    developer: 'PT. Contoh Pengembang Bermasalah (Demo)',
+    developerId: 'dev-demo-risk',
+    city: 'Bekasi',
+    province: 'Jawa Barat',
+    address: 'Jl. Simulasi Audit Lahan No. 99, Bekasi, Jawa Barat',
+    coordinates: [-6.2383, 106.9756],
+    status: 'PLANNED',
+    permitStatus: 'PENDING',
+    permitNumber: 'BELUM-TERBIT',
+    totalUnits: 90,
+    availableUnits: 90,
+    priceMin: 166000000,
+    priceMax: 185000000,
+    coverImage: 'https://images.unsplash.com/photo-1582268611958-ebfd161ef9cf?auto=format&fit=crop&w=1200&q=80',
+    gallery: [
+      'https://images.unsplash.com/photo-1582268611958-ebfd161ef9cf?auto=format&fit=crop&w=800&q=80'
+    ],
+    brochurePdfUrl: 'https://bamboochain.id/docs/simulasi_audit_sengketa.pdf',
+    legalDocPdfUrl: 'https://bamboochain.id/docs/simulasi_audit_sengketa.pdf',
+    subsidyType: 'Ditangguhkan (Audit Legalitas)',
+    unitTypes: ['Tipe 30/60 (Simulasi)'],
+    description: 'Entri simulasi untuk menguji filter perusahaan bermasalah: menunjukkan peringatan tumpang tindih SHGB, PBG/IKPPR belum terbit, dan pencairan KPR ditangguhkan.',
+    features: ['Simulasi Audit Risiko', 'PBG Belum Terbit', 'Sengketa Lahan'],
+    progressPercentage: 10,
+    btnPartnerStatus: 'Ditangguhkan Bank BTN (Audit)',
+    developerContact: {
+      phone: '0000-0000-0000',
+      email: 'audit-demo@bamboochain.id',
+      pic: 'Tim Audit Kepatuhan'
+    }
   }
 ];
 
@@ -1218,4 +1252,376 @@ export const GOVERNMENT_REPORTS_DATA = {
     { province: 'Jawa Timur', pbgApproved: 480, pbgPending: 31, slfIssued: 410, amdalVerified: 480 }
   ]
 };
+
+// ────────── LEGALITAS INTERNAL & EKSTERNAL + REKAM JEJAK DEVELOPER ──────────
+export const DEVELOPER_TRACK_RECORD_OVERRIDES = {
+  'proj-lebak-04': {
+    status: 'WARNING', // 'CLEAN' | 'WARNING' | 'PROBLEMATIC'
+    label: 'Dalam Pengawasan (Dokumen Proses)',
+    score: 74,
+    activeDisputes: 1,
+    onTimeHandoverRate: 82,
+    slikDeveloperStatus: 'KOL-1 (Lancar)',
+    summary: 'Terdapat 1 catatan keterlambatan penerbitan IKPPR & PBG tahap 2. Pembeli disarankan menunggu terbitnya PBG sebelum akad.',
+    lastAuditedAt: '05 Oktober 2026'
+  },
+  'proj-demo-problematic': {
+    status: 'PROBLEMATIC',
+    label: 'Bermasalah / Sengketa Aktif',
+    score: 38,
+    activeDisputes: 4,
+    onTimeHandoverRate: 45,
+    slikDeveloperStatus: 'KOL-3 (Dalam Perhatian Khusus)',
+    summary: 'Terindikasi sengketa lahan tumpang tindih SHGB dan 4 laporan keterlambatan serah terima > 12 bulan. Tidak direkomendasikan untuk akad KPR FLPP.',
+    lastAuditedAt: '11 Oktober 2026'
+  }
+};
+
+export function getDeveloperTrackRecord(project) {
+  if (!project) return null;
+  if (project.developerTrackRecord) return project.developerTrackRecord;
+  if (DEVELOPER_TRACK_RECORD_OVERRIDES[project.id]) {
+    return DEVELOPER_TRACK_RECORD_OVERRIDES[project.id];
+  }
+  const isCompleted = project.status === 'COMPLETED';
+  return {
+    status: 'CLEAN',
+    label: 'Bersih & Terverifikasi',
+    score: isCompleted ? 97 : 93,
+    activeDisputes: 0,
+    onTimeHandoverRate: isCompleted ? 98 : 94,
+    slikDeveloperStatus: 'KOL-1 (Lancar)',
+    summary: 'Tidak ada sengketa lahan, catatan PKPU, maupun komplain mangkrak. Lolos uji tuntas Bank BTN & Asosiasi.',
+    lastAuditedAt: '10 Oktober 2026'
+  };
+}
+
+export function getProjectLegality(project) {
+  if (!project) return { internal: [], external: [] };
+  if (project.legality) return project.legality;
+
+  const isWarning = project.id === 'proj-lebak-04';
+  const isProblematic = project.id === 'proj-demo-problematic';
+  const isCompleted = project.status === 'COMPLETED';
+  const codeSuffix = (project.id || '001').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(-4);
+
+  return {
+    internal: [
+      {
+        id: 'nib',
+        name: 'NIB (Nomor Induk Berusaha) OSS-RBA',
+        number: `912010${codeSuffix}8812`,
+        status: 'VERIFIED',
+        issuer: 'Kementerian Investasi / BKPM',
+        validUntil: 'Berlaku Seumur Hidup Usaha'
+      },
+      {
+        id: 'akta',
+        name: 'Akta Pendirian & SK Kemenkumham',
+        number: `AHU-0042${codeSuffix}.AH.01.01`,
+        status: 'VERIFIED',
+        issuer: 'Kemenkumham RI',
+        validUntil: 'Terdaftar Resmi'
+      },
+      {
+        id: 'npwp',
+        name: 'NPWP Badan & PKP Pengembang',
+        number: `02.418.992.1-${codeSuffix.slice(0, 3)}.000`,
+        status: 'VERIFIED',
+        issuer: 'Direktorat Jenderal Pajak',
+        validUntil: 'Aktif & Taat Pajak'
+      },
+      {
+        id: 'sbu',
+        name: 'SBU Jasa Konstruksi / IUJK',
+        number: `SBU-BG001-${codeSuffix}`,
+        status: isProblematic ? 'EXPIRED' : 'VERIFIED',
+        issuer: 'LPJK Kementerian PUPR',
+        validUntil: isProblematic ? 'Kedaluwarsa (Perlu Perpanjangan)' : 'Desember 2028'
+      },
+      {
+        id: 'asosiasi',
+        name: 'Keanggotaan Asosiasi Pengembang (REI/APERSI)',
+        number: `REG-MBR-${codeSuffix}`,
+        status: isProblematic ? 'SUSPENDED' : 'VERIFIED',
+        issuer: 'DPP APERSI / REI',
+        validUntil: isProblematic ? 'Dibekukan Sementara' : 'Aktif 2026'
+      }
+    ],
+    external: [
+      {
+        id: 'ikppr',
+        name: 'IKPPR / PKKPR (Kesesuaian Tata Ruang)',
+        number: `PKKPR-${codeSuffix}-2025`,
+        status: isProblematic ? 'DISPUTED' : isWarning ? 'PENDING' : 'VERIFIED',
+        issuer: 'Dinas Tata Ruang & ATR/BPN',
+        notes: isWarning ? 'Revisi batas sempadan sungai' : isProblematic ? 'Terdapat tumpang tindih zona Lahan Sawah Dilindungi' : 'Sesuai RTRW Zona Permukiman'
+      },
+      {
+        id: 'pbg',
+        name: 'PBG (Persetujuan Bangunan Gedung)',
+        number: project.permitNumber?.startsWith('PBG') ? project.permitNumber : `PBG-${codeSuffix}-2026-019`,
+        status: isProblematic ? 'MISSING' : project.permitStatus === 'APPROVED' ? 'VERIFIED' : 'PENDING',
+        issuer: 'SIMBG / Pemda Setempat',
+        notes: project.permitStatus === 'APPROVED' ? 'Terbit resmi via SIMBG' : 'Menunggu persetujuan teknis dinas'
+      },
+      {
+        id: 'slf',
+        name: 'SLF (Sertifikat Laik Fungsi)',
+        number: project.permitNumber?.startsWith('SLF') ? project.permitNumber : `SLF-${codeSuffix}-2026-088`,
+        status: isCompleted ? 'VERIFIED' : isProblematic ? 'MISSING' : 'PENDING',
+        issuer: 'Dinas PUPR / Pemda',
+        notes: isCompleted ? 'Bangunan dinyatakan laik huni & aman gempa' : 'Diterbitkan setelah konstruksi 100%'
+      },
+      {
+        id: 'sertifikat',
+        name: 'Sertifikat Tanah Induk & Pecahan (SHGB/SHM)',
+        number: `SHGB-BPN-${codeSuffix}`,
+        status: isProblematic ? 'DISPUTED' : 'VERIFIED',
+        issuer: 'Kantor Pertanahan ATR/BPN',
+        notes: isProblematic ? 'Dalam sengketa gugatan perdata pihak ketiga' : 'Clear & Clean, siap balik nama ke konsumen'
+      },
+      {
+        id: 'pks_pihak_lain',
+        name: 'PKS Pihak Ketiga (Bank BTN, PLN, PDAM)',
+        number: `PKS-BTN-${codeSuffix}-2026`,
+        status: isProblematic ? 'SUSPENDED' : 'VERIFIED',
+        issuer: project.btnPartnerStatus || 'Bank BTN & Utilitas Daerah',
+        notes: isProblematic ? 'Pencairan KPR ditangguhkan sementara' : 'Perjanjian Kerja Sama KPR FLPP aktif'
+      }
+    ]
+  };
+}
+
+// ────────── AFTER-SALES: RENOVASI & LELANG KONTRAKTOR LOKAL (DI LUAR GARANSI) ──────────
+export const LOCAL_CONTRACTORS = [
+  {
+    id: 'ctr-01',
+    name: 'CV. Karya Mandiri Banten',
+    specialty: 'Atap, Baja Ringan & Anti Bocor',
+    area: 'Kec. Taktakan & Kota Serang (1.8 km)',
+    rating: 4.9,
+    completedJobs: 42,
+    warrantyDays: 90,
+    verifiedBadge: true
+  },
+  {
+    id: 'ctr-02',
+    name: 'Tim Tukang Eco-Bambu Nusantara',
+    specialty: 'Struktur Bambu, Dinding & Kanopi',
+    area: 'Serang - Cilegon (3.2 km)',
+    rating: 4.8,
+    completedJobs: 31,
+    warrantyDays: 120,
+    verifiedBadge: true
+  },
+  {
+    id: 'ctr-03',
+    name: 'UD. Griya Rapi Jaya',
+    specialty: 'Pengecatan, Plafon, Keramik & Pagar',
+    area: 'Kota Serang & Sekitarnya (2.5 km)',
+    rating: 4.7,
+    completedJobs: 58,
+    warrantyDays: 60,
+    verifiedBadge: true
+  }
+];
+
+export const MOCK_RENOVATION_TENDERS = [
+  {
+    id: 'ren-001',
+    unitId: 'UNT-GLB-A12',
+    title: 'Penambahan Kanopi Teras Depan + Pagar Minimalis Bambu Komposit',
+    category: 'Renovasi Eksterior & Kanopi',
+    description: 'Masa pemeliharaan 100 hari sudah selesai. Ingin menambah kanopi ukuran 3x4m dan pagar minimalis tahan cuaca agar area depan teduh.',
+    budgetEstimate: 7500000,
+    photoUrl: 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=800&q=80',
+    createdAt: '09 Oktober 2026',
+    status: 'OPEN_BIDDING', // 'OPEN_BIDDING' | 'AWARDED' | 'COMPLETED'
+    selectedBidId: null,
+    bids: [
+      {
+        id: 'bid-101',
+        contractorId: 'ctr-02',
+        contractorName: 'Tim Tukang Eco-Bambu Nusantara',
+        rating: 4.8,
+        bidAmount: 6850000,
+        durationDays: 5,
+        warrantyDays: 120,
+        notes: 'Menggunakan rangka besi hollow galvanis + bilah bambu laminasi tahan rayap & hujan.'
+      },
+      {
+        id: 'bid-102',
+        contractorId: 'ctr-01',
+        contractorName: 'CV. Karya Mandiri Banten',
+        rating: 4.9,
+        bidAmount: 7200000,
+        durationDays: 4,
+        warrantyDays: 90,
+        notes: 'Atap alderon double layer peredam panas + finishing cat epoxy anti karat.'
+      }
+    ]
+  },
+  {
+    id: 'ren-002',
+    unitId: 'UNT-GLB-A12',
+    title: 'Perbaikan Keramik Dapur & Tambah Meja Kompor Cor',
+    category: 'Dapur & Plumbing',
+    description: 'Di luar cakupan garansi awal: ingin memperluas area dapur belakang dan mengganti keramik lantai anti-slip.',
+    budgetEstimate: 4500000,
+    photoUrl: 'https://images.unsplash.com/photo-1556911220-bff31c812dba?auto=format&fit=crop&w=800&q=80',
+    createdAt: '02 Oktober 2026',
+    status: 'AWARDED',
+    selectedBidId: 'bid-201',
+    bids: [
+      {
+        id: 'bid-201',
+        contractorId: 'ctr-03',
+        contractorName: 'UD. Griya Rapi Jaya',
+        rating: 4.7,
+        bidAmount: 4250000,
+        durationDays: 3,
+        warrantyDays: 60,
+        notes: 'Termasuk material keramik 40x40 anti-slip, semen instan, dan pemasangan sink stainless.'
+      }
+    ]
+  }
+];
+
+// ────────── AFFILIATE, SHARE SERENTAK & AKADEMI TRAINER FOR TRAINER (ToT) ──────────
+export const SOCIAL_SHARE_PLATFORMS = [
+  { id: 'whatsapp', label: 'WhatsApp / Status WA', placeholder: '0812xxxx' },
+  { id: 'instagram', label: 'Instagram', placeholder: '@username_ig' },
+  { id: 'tiktok', label: 'TikTok', placeholder: '@username_tiktok' },
+  { id: 'facebook', label: 'Facebook / Grup Warga', placeholder: 'fb.com/namaanda' },
+  { id: 'x_linkedin', label: 'X / LinkedIn', placeholder: '@handle_anda' }
+];
+
+export const SIMULTANEOUS_SHARE_SLOTS = [
+  { id: 'slot-09', label: '09:00 WIB — Gelombang Pagi (Prime Office)' },
+  { id: 'slot-12', label: '12:30 WIB — Gelombang Siang (Istirahat Kerja)' },
+  { id: 'slot-19', label: '19:00 WIB — Gelombang Malam (Serentak Nasional)' },
+  { id: 'slot-21', label: '21:00 WIB — Gelombang Keluarga' }
+];
+
+export const AFFILIATE_TIERS = [
+  { id: 'starter', name: 'Mitra Pemula', minPoints: 0, bonusCommissionPct: 1.0, badgeColor: '#005BAA' },
+  { id: 'active', name: 'Promotor Aktif', minPoints: 500, bonusCommissionPct: 1.5, badgeColor: '#0ca678' },
+  { id: 'master', name: 'Master Affiliate & ToT', minPoints: 1500, bonusCommissionPct: 2.5, badgeColor: '#f59f00' }
+];
+
+export const AFFILIATE_SHAREABLE_FEATURES = [
+  {
+    id: 'feat-legalitas',
+    title: 'Database Properti & Cek Legalitas (PBG/SLF/IKPPR)',
+    points: 40,
+    incentiveRp: 15000,
+    caption: 'Cek legalitas developer (NIB, IKPPR, PBG, SLF) & status bebas sengketa sebelum akad KPR FLPP di BangunIn!'
+  },
+  {
+    id: 'feat-kpr',
+    title: 'Konfigurator Rumah Bambu & Simulasi KPR BTN 5%',
+    points: 50,
+    incentiveRp: 25000,
+    caption: 'Simulasikan cicilan rumah ramah gempa & cek kelayakan SLIK OJK langsung secara gratis di BangunIn!'
+  },
+  {
+    id: 'feat-renovasi',
+    title: 'Lelang Kontraktor Renovasi & After-Sales',
+    points: 35,
+    incentiveRp: 10000,
+    caption: 'Butuh renovasi rumah di luar garansi? Upload foto kerusakan & biarkan kontraktor lokal terkurasi menawar terbaik di BangunIn!'
+  },
+  {
+    id: 'feat-tot',
+    title: 'Akademi Sales Properti & Trainer for Trainer (ToT)',
+    points: 60,
+    incentiveRp: 30000,
+    caption: 'Gabung Akademi BangunIn: tingkatkan skill edukasi KPR FLPP, legalitas properti & jadi Trainer bersertifikat sambil dapat insentif!'
+  }
+];
+
+export const AFFILIATE_REWARDS_CATALOG = [
+  { id: 'rew-etoll', title: 'Saldo E-Toll BTN Rp 50.000', costPoints: 300, type: 'E-TOLL' },
+  { id: 'rew-kopdes', title: 'Voucher Sembako Kopdes Merah Putih Rp 75.000', costPoints: 450, type: 'KOPDES' },
+  { id: 'rew-cash', title: 'Pencairan Insentif Affiliate Rp 150.000', costPoints: 900, type: 'CASH' },
+  { id: 'rew-tot', title: 'Paket Sertifikasi Trainer for Trainer (ToT) Pro', costPoints: 1200, type: 'ACADEMY' }
+];
+
+export const BANGUNIN_ACADEMY_MODULES = [
+  {
+    id: 'acad-01',
+    track: 'Sales & Mitra Pemasaran',
+    title: 'Teknik Closing KPR BTN FLPP & Reguler untuk Pembeli Pertama',
+    duration: '25 Menit',
+    level: 'Dasar',
+    pointsReward: 100,
+    summary: 'Panduan langkah demi langkah mengedukasi calon pembeli properti: syarat penghasilan, simulasi DP 1%–20%, dan persiapan dokumen SLIK OJK agar lolos akad.',
+    keyTakeaways: [
+      'Cara menjelaskan skema bunga tetap 5% FLPP vs komersial',
+      'Checklist dokumen wajib karyawan, wiraswasta, dan pekerja informal',
+      'Strategi follow-up pembeli tanpa terkesan memaksa'
+    ],
+    quizQuestion: 'Berapa suku bunga tetap KPR subsidi FLPP Bank BTN di simulasi BangunIn?',
+    quizOptions: ['5% Fixed', '8.5% Floating', '11% Flat'],
+    correctOptionIndex: 0
+  },
+  {
+    id: 'acad-02',
+    track: 'Edukasi Legalitas & Anti-Sengketa',
+    title: 'Membaca Audit Legalitas Internal (NIB/SBU) & Eksternal (IKPPR, PBG, SLF)',
+    duration: '30 Menit',
+    level: 'Menengah',
+    pointsReward: 120,
+    summary: 'Membekali mitra sales, customer, dan calon pembeli agar mampu membedakan proyek sehat vs developer bermasalah sebelum transaksi.',
+    keyTakeaways: [
+      'Perbedaan fungsi IKPPR/PKKPR, PBG, dan SLF',
+      'Memeriksa keabsahan SHGB/SHM induk & PKS perbankan',
+      'Menjelaskan skor kepatuhan & status sengketa kepada calon pembeli secara transparan'
+    ],
+    quizQuestion: 'Dokumen apa yang memastikan bangunan sudah selesai dan dinyatakan laik huni?',
+    quizOptions: ['NIB OSS-RBA', 'SLF (Sertifikat Laik Fungsi)', 'NPWP Badan'],
+    correctOptionIndex: 1
+  },
+  {
+    id: 'acad-03',
+    track: 'After-Sales & Ekosistem Hijau',
+    title: 'Edukasi Struktur Eco-Bambu, BMW Konstruksi & Lelang Renovasi',
+    duration: '20 Menit',
+    level: 'Menengah',
+    pointsReward: 100,
+    summary: 'Menjawab keraguan pembeli soal ketahanan rumah bambu terawetkan/RISHAM serta cara memanfaatkan fitur garansi dan lelang kontraktor pasca-huni.',
+    keyTakeaways: [
+      'Keunggulan termal & ketahanan gempa struktur bambu laminasi',
+      'Transparansi kontrol Biaya, Mutu, Waktu (BMW) & geotagging',
+      'Cara memandu warga menggunakan lelang renovasi di luar garansi'
+    ],
+    quizQuestion: 'Apa kepanjangan dari kontrol konstruksi BMW di BangunIn?',
+    quizOptions: ['Bangunan, Material, Warga', 'Biaya, Mutu, Waktu', 'Bambu, Modular, Wilayah'],
+    correctOptionIndex: 1
+  },
+  {
+    id: 'acad-04',
+    track: 'Trainer for Trainer (ToT)',
+    title: 'Sertifikasi ToT: Melatih Agen Baru, Komunitas Warga & Mitra Lapangan',
+    duration: '45 Menit',
+    level: 'Lanjutan (ToT)',
+    pointsReward: 200,
+    summary: 'Kurikulum khusus bagi promotor/sales berprestasi untuk menjadi Trainer resmi yang membina jaringan mitra pemasaran dan kelompok pembeli MBR.',
+    keyTakeaways: [
+      'Struktur presentasi 15 menit untuk sosialisasi perumahan ke komunitas/pabrik',
+      'Mengelola kampanye Share Serentak bersama tim promotor',
+      'Mentoring mitra baru untuk mencapai akad pertama & menjaga zero-complaint'
+    ],
+    quizQuestion: 'Apa tujuan utama program Trainer for Trainer (ToT) di BangunIn?',
+    quizOptions: [
+      'Membentuk trainer yang mampu melatih mitra, sales, dan mengedukasi pembeli properti',
+      'Menghapus seluruh dokumen PBG proyek',
+      'Menggantikan peran Bank BTN dalam pencairan FLPP'
+    ],
+    correctOptionIndex: 0
+  }
+];
+
+
 

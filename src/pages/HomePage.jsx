@@ -401,7 +401,7 @@ const HomePage = () => {
                 <Building2 size={16} /> Program Inovasi Perumahan Rakyat
               </div>
               <h2 style={{ fontSize: '2.3rem', lineHeight: '1.25', marginBottom: '16px', color: 'var(--text-main)', fontWeight: '800' }}>
-                BangunIn: Ekosistem Rumah MBR & KPR BTN
+                BangunIn: Ekosistem Properti & KPR BTN
               </h2>
               <p style={{ color: 'var(--text-muted)', fontSize: '1rem', lineHeight: '1.6', marginBottom: '24px' }}>
                 Platform terpadu perumahan terjangkau berbasis material bambu lestari & teknologi modular. Dilengkapi konfigurator rumah 3D, simulasi KPR BTN FLPP & Tapera, monitoring konstruksi geotag on-chain, serta ekosistem living community.
@@ -420,7 +420,7 @@ const HomePage = () => {
               <div style={{ background: 'var(--bg-secondary)', padding: '20px', borderRadius: '16px', border: '1px solid var(--border-color)' }}>
                 <div style={{ fontSize: '1.8rem', fontWeight: 'bold', color: '#005BAA', marginBottom: '4px' }}>4 Pilar</div>
                 <div style={{ fontWeight: 'bold', fontSize: '0.95rem', color: 'var(--text-main)', marginBottom: '4px' }}>Integrasi Komprehensif</div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Database MBR, Konfigurator, Geotag, & Komunitas</div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Database Properti, Konfigurator, Geotag, & Komunitas</div>
               </div>
               <div style={{ background: 'var(--bg-secondary)', padding: '20px', borderRadius: '16px', border: '1px solid var(--border-color)' }}>
                 <div style={{ fontSize: '1.8rem', fontWeight: 'bold', color: '#0ca678', marginBottom: '4px' }}>5% FLPP</div>
