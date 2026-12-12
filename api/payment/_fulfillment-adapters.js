@@ -9,7 +9,14 @@ export const FULFILLABLE_MODULES = new Set([
   'cibarani_products',
   'academy',
   'boomboom',
-  'b2b_preorder'
+  'b2b_preorder',
+  'data_tools',
+  'plantation',
+  'token_wallet',
+  'bambupedia',
+  'cibarani_guano',
+  'bangunin',
+  'build'
 ]);
 
 /**
@@ -33,6 +40,8 @@ export async function getFulfillmentRefsAndSnaps(tx, db, order) {
     ref = db.collection('boomboom_payments').doc(`boom_pay_${hash(orderId)}`);
   } else if (sourceModule === 'b2b_preorder') {
     ref = db.collection('b2b_preorders').doc(`po_${hash(orderId)}`);
+  } else {
+    ref = db.collection('module_payment_fulfillments').doc(`mod_${hash(orderId)}`);
   }
 
   const snap = ref ? await tx.get(ref) : null;

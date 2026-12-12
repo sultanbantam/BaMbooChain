@@ -12,6 +12,8 @@ import {
 import { createDokuClient, getDokuChannelAvailability } from './_doku-client.js';
 import { createDuitkuClient, resolveDuitkuConfig } from './_duitku-client.js';
 import { initiateDuitkuEngineCheckout, processDuitkuNotification } from './_duitku-orchestration.js';
+import { createIpaymuClient, resolveIpaymuConfig } from './_ipaymu-client.js';
+import { initiateIpaymuEngineCheckout, processIpaymuWebhook } from './_ipaymu-orchestration.js';
 import { createPayPalClient, resolvePayPalConfig } from './_paypal-client.js';
 import { createBiteshipShipment, getBiteshipTracking, resolveBiteshipConfig } from '../shipping/_biteship.js';
 import { createPayPalFxQuote, getLatestUsdIdrRate } from './_fx-service.js';
@@ -188,7 +190,7 @@ export default async function handler(req, res) {
           return res.status(415).json({ error: 'UNSUPPORTED_MEDIA_TYPE' });
         }
         req.body = parseJsonBodyFromBuffer(rawBodyBuffer, { requireNonEmpty: true });
-      } else if (rawAction === 'duitku-notification') {
+      } else if (rawAction === 'duitku-notification' || rawAction === 'ipaymu-webhook') {
         const contentType = String(req.headers?.['content-type'] || req.headers?.['Content-Type'] || '').toLowerCase();
         if (contentType.includes('application/x-www-form-urlencoded')) {
           req.body = Object.fromEntries(new URLSearchParams(rawBodyBuffer.toString('utf8')));
@@ -227,6 +229,7 @@ export default async function handler(req, res) {
     const availability = getDokuChannelAvailability(createDokuClient());
     const paypalCfg = resolvePayPalConfig();
     const duitkuCfg = resolveDuitkuConfig();
+    const ipaymuCfg = resolveIpaymuConfig();
     const biteshipCfg = resolveBiteshipConfig();
     const isProdEnv = process.env.VERCEL_ENV === 'production';
     const hasMidtransKey = Boolean(String(process.env.MIDTRANS_SERVER_KEY || '').trim());
@@ -274,12 +277,21 @@ export default async function handler(req, res) {
           message: paypalCfg.configured
             ? `PayPal aktif (${paypalCfg.environment === 'live' ? 'Live' : 'Sandbox'}, USD)`
             : 'PayPal belum diaktifkan pada lingkungan ini.'
+        },
+        ipaymu: {
+          label: 'iPaymu — VA, QRIS, E-Wallet & Retail',
+          available: ipaymuCfg.configured,
+          environment: ipaymuCfg.environment,
+          errorCode: ipaymuCfg.errorCode || null,
+          message: ipaymuCfg.configured
+            ? `iPaymu aktif (${ipaymuCfg.environment === 'production' ? 'Production' : 'Sandbox'}, IDR)`
+            : 'iPaymu belum diaktifkan pada lingkungan ini.'
         }
       }
     });
   }
 
-  if (['doku-order-create', 'doku-charge', 'doku-status', 'engine-order-create', 'engine-checkout', 'engine-midtrans-checkout', 'engine-duitku-checkout', 'engine-fx-quote', 'engine-paypal-checkout', 'engine-paypal-capture', 'engine-paypal-refund', 'engine-shipment-create', 'engine-shipment-track', 'engine-status', 'engine-orders'].includes(rawAction)) {
+  if (['doku-order-create', 'doku-charge', 'doku-status', 'engine-order-create', 'engine-checkout', 'engine-midtrans-checkout', 'engine-duitku-checkout', 'engine-ipaymu-checkout', 'engine-fx-quote', 'engine-paypal-checkout', 'engine-paypal-capture', 'engine-paypal-refund', 'engine-shipment-create', 'engine-shipment-track', 'engine-status', 'engine-orders'].includes(rawAction)) {
     const cors = applyRestrictedCorsHeaders(req, res);
     if (!cors.allowed) {
       return res.status(403).json({ success: false, error: 'Origin not allowed by CORS policy.', code: 'CORS_ORIGIN_DENIED' });
@@ -304,7 +316,7 @@ export default async function handler(req, res) {
     }
 
     try {
-      if (['doku-order-create', 'doku-charge', 'engine-order-create', 'engine-checkout', 'engine-midtrans-checkout', 'engine-duitku-checkout', 'engine-fx-quote', 'engine-paypal-checkout', 'engine-paypal-capture', 'engine-shipment-create'].includes(rawAction)) {
+      if (['doku-order-create', 'doku-charge', 'engine-order-create', 'engine-checkout', 'engine-midtrans-checkout', 'engine-duitku-checkout', 'engine-ipaymu-checkout', 'engine-fx-quote', 'engine-paypal-checkout', 'engine-paypal-capture', 'engine-shipment-create'].includes(rawAction)) {
         const rateRes = await enforceDistributedPaymentRateLimit({
           db,
           action: rawAction,
@@ -382,6 +394,22 @@ export default async function handler(req, res) {
           origin,
           returnPath: req.body?.returnPath,
           paymentMethod: req.body?.paymentMethod || ''
+        });
+        return res.status(200).json({ success: true, ...result });
+      }
+      if (rawAction === 'engine-ipaymu-checkout') {
+        if (req.method !== 'POST') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
+        const ipaymuClient = createIpaymuClient();
+        const idempotencyKey = req.headers?.['idempotency-key'] ?? req.headers?.['Idempotency-Key'];
+        const origin = req.headers?.origin || 'https://www.bamboochain.id';
+        const result = await initiateIpaymuEngineCheckout({
+          db,
+          actor,
+          orderId: req.body?.orderId,
+          idempotencyKey,
+          ipaymuClient,
+          origin,
+          returnPath: req.body?.returnPath
         });
         return res.status(200).json({ success: true, ...result });
       }
@@ -717,6 +745,39 @@ export default async function handler(req, res) {
     } catch (err) {
       const status = err.statusCode || 503;
       return res.status(status).json({ error: err.code || 'DUITKU_NOTIFICATION_UNAVAILABLE' });
+    }
+  }
+
+  if (rawAction === 'ipaymu-webhook') {
+    res.setHeader('Cache-Control', 'no-store');
+    if (req.method !== 'POST') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
+
+    const app = getFirebaseAdmin();
+    if (!app || app.error) {
+      return res.status(503).json({ error: 'PAYMENT_NOTIFICATION_UNAVAILABLE' });
+    }
+    const db = admin.firestore();
+    const ipaymuClient = createIpaymuClient();
+
+    try {
+      const rawBody = rawBodyBuffer ?? (await readRequestBodyBuffer(req));
+      let body = req.body;
+      if (!body || typeof body !== 'object') {
+        const contentType = String(req.headers?.['content-type'] || req.headers?.['Content-Type'] || '').toLowerCase();
+        body = contentType.includes('application/x-www-form-urlencoded')
+          ? Object.fromEntries(new URLSearchParams(rawBody.toString('utf8')))
+          : parseJsonBodyFromBuffer(rawBody, { requireNonEmpty: true });
+      }
+      await processIpaymuWebhook({
+        db,
+        payload: body,
+        ipaymuClient
+      });
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      return res.status(200).end('OK');
+    } catch (err) {
+      const status = err.statusCode || 503;
+      return res.status(status).json({ error: err.code || 'IPAYMU_WEBHOOK_UNAVAILABLE' });
     }
   }
 

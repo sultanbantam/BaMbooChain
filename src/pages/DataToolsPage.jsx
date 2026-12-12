@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { IpaymuCheckoutCard } from '../components/IpaymuCheckoutButton';
 import { useWeb3 } from '../context/Web3Context';
 import { useAuth } from '../context/AuthContext';
 import { getUserTier, getBMCNumber } from './MembershipPage';
@@ -539,6 +540,17 @@ const DataToolsPage = () => {
           </div>
         </div>
       )}
+
+      <div className="container" style={{ maxWidth: '1100px', margin: '24px auto 0', padding: '0 20px 40px' }}>
+        <IpaymuCheckoutCard
+          title="Akses Data Tools & Dataset Bambu Pro"
+          description="Buka akses penuh kalkulator produksi, harga ekspor, dan dataset bambu terverifikasi dengan pembayaran iPaymu."
+          priceLabel="Rp 50.000"
+          sourceModule="data_tools"
+          productId="DATA-TOOLS-PRO"
+          returnPath="/data-tools"
+        />
+      </div>
 
     </div>
   );

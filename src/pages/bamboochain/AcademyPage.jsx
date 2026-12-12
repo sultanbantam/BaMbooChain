@@ -11,7 +11,7 @@ import { getPublicProductionOrigin } from '../../utils/shareUrl';
 import { useArticles } from '../../hooks/useFirestoreQueries';
 import { getAssetUrl } from '../../utils/assets';
 import { createKnowledgeItem } from '../../utils/knowledgeService';
-import { startEngineDokuCheckout } from '../../services/paymentEngineClient';
+import { startEngineDokuCheckout, startDirectIpaymuCheckout } from '../../services/paymentEngineClient';
 import PaymentHistoryPanel from '../../components/PaymentHistoryPanel';
 
 const compressImage = (base64Str, maxWidth = 800, maxHeight = 800, quality = 0.6) => {
@@ -1689,25 +1689,46 @@ const AcademyPage = () => {
                         Akses Modul
                       </a>
                     ) : course.isPaid && Number(course.priceIdr ?? course.price ?? 0) > 0 ? (
-                      <button
-                        onClick={async () => {
-                          try {
-                            const { checkout } = await startEngineDokuCheckout({
-                              sourceModule: 'academy',
-                              productId: course.id,
-                              sourceRecordId: course.id,
-                              quantity: 1,
-                              returnPath: '/academy'
-                            });
-                            window.location.assign(checkout.redirectUrl);
-                          } catch (err) {
-                            alert(err.message || 'Gagal memulai pembayaran kursus DOKU.');
-                          }
-                        }}
-                        style={{ background: 'var(--primary)', color: 'white', border: 'none', padding: '8px 16px', borderRadius: '20px', fontSize: '0.85rem', fontWeight: 'bold', cursor: 'pointer' }}
-                      >
-                        Beli Kursus (Rp {Number(course.priceIdr ?? course.price).toLocaleString('id-ID')})
-                      </button>
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        <button
+                          onClick={async () => {
+                            try {
+                              const { checkout } = await startDirectIpaymuCheckout({
+                                sourceModule: 'academy',
+                                productId: course.id,
+                                sourceRecordId: course.id,
+                                quantity: 1,
+                                returnPath: '/bamboochain/academy'
+                              });
+                              window.location.assign(checkout.redirectUrl);
+                            } catch (err) {
+                              alert(err.message || 'Gagal memulai pembayaran kursus iPaymu.');
+                            }
+                          }}
+                          style={{ background: '#2563eb', color: 'white', border: 'none', padding: '8px 14px', borderRadius: '20px', fontSize: '0.82rem', fontWeight: 'bold', cursor: 'pointer' }}
+                        >
+                          iPaymu (Rp {Number(course.priceIdr ?? course.price).toLocaleString('id-ID')})
+                        </button>
+                        <button
+                          onClick={async () => {
+                            try {
+                              const { checkout } = await startEngineDokuCheckout({
+                                sourceModule: 'academy',
+                                productId: course.id,
+                                sourceRecordId: course.id,
+                                quantity: 1,
+                                returnPath: '/academy'
+                              });
+                              window.location.assign(checkout.redirectUrl);
+                            } catch (err) {
+                              alert(err.message || 'Gagal memulai pembayaran kursus DOKU.');
+                            }
+                          }}
+                          style={{ background: 'var(--primary)', color: 'white', border: 'none', padding: '8px 14px', borderRadius: '20px', fontSize: '0.82rem', fontWeight: 'bold', cursor: 'pointer' }}
+                        >
+                          DOKU
+                        </button>
+                      </div>
                     ) : (
                       <button onClick={() => handleStartLearn(course)} style={{ background: '#e6fcf5', color: 'var(--primary)', border: 'none', padding: '8px 16px', borderRadius: '20px', fontSize: '0.85rem', fontWeight: 'bold', cursor: 'pointer' }}>
                         Mulai Belajar

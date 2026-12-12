@@ -14,7 +14,7 @@ import {
 } from '../../utils/marketplaceImageUpload';
 import PayPalCheckoutModal from '../../components/PayPalCheckoutModal';
 import PaymentHistoryPanel from '../../components/PaymentHistoryPanel';
-import { createEngineOrder, captureEnginePayPalOrder, startEngineDuitkuCheckout, startEngineMidtransCheckout, fetchEngineOrderStatus } from '../../services/paymentEngineClient';
+import { createEngineOrder, captureEnginePayPalOrder, startEngineDuitkuCheckout, startEngineIpaymuCheckout, startEngineMidtransCheckout, fetchEngineOrderStatus } from '../../services/paymentEngineClient';
 import { fetchAvailablePaymentChannels } from '../../services/paymentEngineClient';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
@@ -303,6 +303,26 @@ const MarketplacePage = () => {
     const provider = params.get('provider');
     const paypalStatus = params.get('paypalStatus');
     const paypalToken = params.get('token');
+
+    const ipaymuOrderId = params.get('ipaymu_order');
+    if (ipaymuOrderId && auth?.currentUser) {
+      let cancelled = false;
+      (async () => {
+        try {
+          const st = await fetchEngineOrderStatus(ipaymuOrderId);
+          if (!cancelled) {
+            setViewMode('history');
+            showToast(`Status pembayaran iPaymu (${ipaymuOrderId.slice(0, 12)}): ${st.paymentStatus || 'PENDING'}`);
+          }
+        } catch (err) {
+          if (!cancelled) {
+            setViewMode('history');
+            showToast(`Verifikasi iPaymu: ${err.message}`, 'error');
+          }
+        }
+      })();
+      return () => { cancelled = true; };
+    }
 
     if (paymentOrderId && provider === 'duitku' && auth?.currentUser) {
       let cancelled = false;
@@ -908,6 +928,37 @@ const MarketplacePage = () => {
         });
         setCartStatus('doku_redirect');
         window.location.assign(chargeJson.redirectUrl);
+        return;
+      }
+
+      if (paymentMethod === 'ipaymu') {
+        const currentUser = auth?.currentUser;
+        if (!currentUser) {
+          throw new Error("Silakan login terlebih dahulu untuk membayar dengan iPaymu.");
+        }
+        const validIds = new Set((fbProducts || []).map((p) => p.id));
+        const invalidItem = cart.find((item) => typeof item.id !== 'string' || !validIds.has(item.id));
+        if (invalidItem) {
+          throw new Error(`Produk "${getProductField(invalidItem, 'name') || invalidItem.id}" bukan produk Firestore yang valid. Hapus dari keranjang dan pilih produk dari katalog.`);
+        }
+        const engineOrder = await createEngineOrder({
+          sourceModule: 'marketplace',
+          productId: String(cart[0].id),
+          quantity: cart[0].qty,
+          items: cart.map((item) => ({ productId: String(item.id), quantity: item.qty })),
+          shippingMethod: shippingMethod || 'pickup',
+          shippingAddress: {
+            recipientName: shippingAddress.recipientName || user?.username || 'Pelanggan',
+            address: shippingAddress.address || 'Alamat Pengiriman',
+            city: shippingAddress.city || 'Alamat Pengiriman',
+            postalCode: shippingAddress.postalCode || '12110'
+          }
+        });
+        const ipmRes = await startEngineIpaymuCheckout({
+          orderId: engineOrder.orderId,
+          returnPath: '/bamboochain/marketplace'
+        });
+        window.location.assign(ipmRes.redirectUrl);
         return;
       }
 
@@ -1631,6 +1682,13 @@ const MarketplacePage = () => {
                        </div>
                     </div>
                   )}
+                  <div className="glass" onClick={() => setPaymentMethod('ipaymu')} style={{ padding: '20px', borderRadius: '20px', border: paymentMethod === 'ipaymu' ? '2px solid #2563eb' : '1px solid var(--border-color)', cursor: 'pointer', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px' }}>
+                     <CreditCard size={24} color="#2563eb" />
+                     <div style={{ flex: 1 }}>
+                        <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>iPaymu — VA, QRIS, E-Wallet & Retail</div>
+                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Virtual Account, QRIS, OVO/DANA/LinkAja, Alfamart/Indomaret ({providerStatus?.providers?.ipaymu?.available ? (providerStatus.providers.ipaymu.environment === 'production' ? 'Production' : 'Sandbox') : 'Aktif'})</div>
+                     </div>
+                  </div>
                   {providerStatus?.providers?.duitku?.available ? (
                     <div className="glass" onClick={() => setPaymentMethod('duitku')} style={{ padding: '20px', borderRadius: '20px', border: paymentMethod === 'duitku' ? '2px solid #0b7285' : '1px solid var(--border-color)', cursor: 'pointer', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', gap: '15px' }}>
                        <CreditCard size={24} color="#0b7285" />

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { IpaymuCheckoutCard } from '../../components/IpaymuCheckoutButton';
 import { Home, Zap, Layers, PencilRuler, Box, HardHat, FileCheck, Banknote, Clock, Star, UserCheck, Search, Info, ShieldCheck, TrendingUp, TrendingDown, Image as ImageIcon, Map as MapIcon, Plane as DroneIcon, Layout } from 'lucide-react';
 import { DESIGNS } from '../../data/designs';
 import ConstructionCheckout from '../../components/ConstructionCheckout';
@@ -385,6 +386,17 @@ const BuildPage = () => {
            </div>
         </div>
       )}
+
+      <div style={{ maxWidth: '1100px', margin: '24px auto 0', padding: '0 20px 40px' }}>
+        <IpaymuCheckoutCard
+          title="Paket Desain & Pra-Konstruksi Bambu"
+          description="Dapatkan paket desain arsitektur dan estimasi struktur bangunan bambu resmi melalui iPaymu."
+          priceLabel="Rp 250.000"
+          sourceModule="build"
+          productId="BUILD-DESIGN-PKG"
+          returnPath="/bamboochain/build"
+        />
+      </div>
 
       {/* Checkout Modal */}
       <ConstructionCheckout 

@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { IpaymuCheckoutCard } from '../../components/IpaymuCheckoutButton';
 import { Link } from 'react-router-dom';
 import {
   ShieldCheck, Database, Leaf, Scale, Package, Factory,
@@ -2201,6 +2202,15 @@ export default function CibaraniGuanoPage() {
             </div>
           </div>
         )}
+
+        <IpaymuCheckoutCard
+          title="Pemesanan Pupuk Organik Cibarani Guano (5 Kg)"
+          description="Pesan pupuk organik hayati bersertifikat trace QR Cibarani Guano dengan pembayaran resmi iPaymu."
+          priceLabel="Rp 75.000"
+          sourceModule="cibarani_guano"
+          productId="GUANO-CIPOR-5KG"
+          returnPath="/cibarani-guano"
+        />
 
       </div>
     </div>

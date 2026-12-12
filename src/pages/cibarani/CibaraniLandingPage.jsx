@@ -1,4 +1,5 @@
 import React from 'react';
+import { IpaymuCheckoutCard } from '../../components/IpaymuCheckoutButton';
 import { useNavigate, Link } from 'react-router-dom';
 import { 
   Sparkles, Calendar, Compass, MapPin, Users, Shield, 
@@ -475,6 +476,17 @@ const CibaraniLandingPage = () => {
       </section>
 
       {/* FINAL CALL TO ACTION FOOTER */}
+      <div style={{ maxWidth: '1080px', margin: '0 auto 36px', padding: '0 20px' }}>
+        <IpaymuCheckoutCard
+          title="Booking Paket Wisata Edukasi Cibarani Weekend"
+          description="Reservasi langsung paket kunjungan & edukasi ekologi Kasepuhan Cibarani dengan pembayaran instan iPaymu."
+          priceLabel="Rp 1.000.000"
+          sourceModule="cibarani_booking"
+          productId="PKG-WEEKEND-01"
+          returnPath="/cibarani"
+        />
+      </div>
+
       <footer style={{
         background: '#064e3b',
         color: '#ffffff',

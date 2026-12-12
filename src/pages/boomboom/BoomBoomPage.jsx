@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { IpaymuCheckoutCard } from '../../components/IpaymuCheckoutButton';
 import { useNavigate } from 'react-router-dom';
 import { 
   Bike, Car, Package, Clock, Users, MapPin, ArrowRight,
@@ -618,6 +619,15 @@ const BoomBoomPage = () => {
             </span>
           </div>
         </div>
+
+        <IpaymuCheckoutCard
+          title="Voucher Perjalanan BoomBoom Mobility"
+          description="Beli voucher perjalanan resmi BoomBoom yang dapat dibayar via Virtual Account, QRIS, E-Wallet, atau gerai retail melalui iPaymu."
+          priceLabel="Rp 25.000"
+          sourceModule="boomboom"
+          productId="BOOMBOOM-PASS-01"
+          returnPath="/boomboom"
+        />
 
       </div>
     </div>
