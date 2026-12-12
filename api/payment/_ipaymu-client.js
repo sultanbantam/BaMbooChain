@@ -33,12 +33,15 @@ export function resolveIpaymuConfig(env = process.env) {
   const va = String(env.IPAYMU_VA || '').trim();
   const apiKey = String(env.IPAYMU_API_KEY || '').trim();
 
+  const baseUrlOverride = String(env.IPAYMU_BASE_URL || '').trim().replace(/\/+$/, '');
+  const proxySecret = String(env.IPAYMU_PROXY_SECRET || '').trim();
+
   if (!enabled) {
     return {
       configured: false,
       enabled: false,
       environment,
-      baseUrl: IPAYMU_ENDPOINTS[environment],
+      baseUrl: baseUrlOverride || IPAYMU_ENDPOINTS[environment],
       va: null,
       errorCode: 'IPAYMU_DISABLED'
     };
@@ -49,7 +52,7 @@ export function resolveIpaymuConfig(env = process.env) {
       configured: false,
       enabled: true,
       environment,
-      baseUrl: IPAYMU_ENDPOINTS[environment],
+      baseUrl: baseUrlOverride || IPAYMU_ENDPOINTS[environment],
       va: null,
       errorCode: 'IPAYMU_NOT_CONFIGURED'
     };
@@ -59,7 +62,8 @@ export function resolveIpaymuConfig(env = process.env) {
     configured: true,
     enabled: true,
     environment,
-    baseUrl: IPAYMU_ENDPOINTS[environment],
+    baseUrl: baseUrlOverride || IPAYMU_ENDPOINTS[environment],
+    proxySecret,
     va,
     apiKey,
     errorCode: null
@@ -116,7 +120,8 @@ export function createIpaymuClient({ env = process.env, fetchImpl = fetch, clock
         Accept: 'application/json',
         va: cfg.va,
         signature,
-        timestamp
+        timestamp,
+        ...(cfg.proxySecret ? { 'x-proxy-secret': cfg.proxySecret } : {})
       },
       body: jsonBody
     });
