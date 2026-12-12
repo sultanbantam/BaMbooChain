@@ -830,9 +830,9 @@ const PlantationPage = () => {
 
       <div style={{ maxWidth: '1100px', margin: '24px auto 0', padding: '0 20px 40px' }}>
         <IpaymuCheckoutCard
-          title="Adopsi & Tanam 1 Rumpun Bambu (Plantation)"
-          description="Dukung penanaman dan perawatan rumpun bambu produktif dengan sertifikat digital on-chain via iPaymu."
-          priceLabel="Rp 25.000"
+          title="Adopsi & Tanam 1 Bibit Bambu (Plantation)"
+          description="Dukung penanaman dan perawatan bibit bambu produktif dengan sertifikat digital on-chain via iPaymu."
+          priceLabel="Rp 100.000"
           sourceModule="plantation"
           productId="PLANTATION-ADOPT-1"
           returnPath="/bamboochain/plantation"
