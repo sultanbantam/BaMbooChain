@@ -39,7 +39,7 @@ export const ALLOWED_ENGINE_MODULES = new Set([
 
 const MODULE_DEFAULT_PRODUCTS = Object.freeze({
   'DATA-TOOLS-PRO': { moduleCode: 'data_tools', name: 'Akses Data Tools & Dataset Bambu Pro', priceIdr: 50000 },
-  'PLANTATION-ADOPT-1': { moduleCode: 'plantation', name: 'Adopsi & Tanam 1 Rumpun Bambu', priceIdr: 25000 },
+  'PLANTATION-ADOPT-1': { moduleCode: 'plantation', name: 'Adopsi & Tanam 1 Bibit Bambu', priceIdr: 100000 },
   'PLANTATION-ADOPT-5': { moduleCode: 'plantation', name: 'Paket Kebun 5 Rumpun Bambu', priceIdr: 125000 },
   'BMC-TOPUP-100': { moduleCode: 'token_wallet', name: 'Paket Ekosistem 100 BMC', priceIdr: 50000 },
   'BMC-TOPUP-500': { moduleCode: 'token_wallet', name: 'Paket Ekosistem 500 BMC', priceIdr: 250000 },
