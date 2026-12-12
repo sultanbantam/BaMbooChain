@@ -124,6 +124,7 @@ const Footer = () => {
               <span onClick={() => handleNav('/faq')} style={{ color: 'var(--primary)', textDecoration: 'underline', marginRight: '10px', cursor: 'pointer', marginLeft: '5px' }}>{t('foot_help_center')}</span> | 
               <span onClick={() => handleNav('/privacy')} style={{ color: 'var(--primary)', textDecoration: 'underline', marginRight: '10px', cursor: 'pointer', marginLeft: '5px' }}>{t('foot_privacy')}</span> | 
               <span onClick={() => handleNav('/terms')} style={{ color: 'var(--primary)', textDecoration: 'underline', marginRight: '10px', cursor: 'pointer', marginLeft: '5px' }}>{t('foot_terms')}</span> | 
+              <span onClick={() => handleNav('/refund-policy')} style={{ color: 'var(--primary)', textDecoration: 'underline', marginRight: '10px', cursor: 'pointer', marginLeft: '5px' }}>Refund Policy</span> | 
               <span onClick={() => handleNav('/disclaimer')} style={{ color: 'var(--primary)', textDecoration: 'underline', marginRight: '10px', cursor: 'pointer', marginLeft: '5px' }}>{t('foot_disclaimer')}</span> | 
               <span onClick={() => handleNav('/bamboochain/token-wallet?tab=validator')} style={{ color: '#f59f00', textDecoration: 'underline', cursor: 'pointer', marginLeft: '5px' }}>{t('foot_validator')}</span>
             </p>
