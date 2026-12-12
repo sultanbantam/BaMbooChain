@@ -1,4 +1,21 @@
-import { verifyMidtransNotificationSignature } from '../../tools/marketplace-contract-harness/midtrans-adapter.js';
+import { createHash, timingSafeEqual } from 'node:crypto';
+
+/** Signature authenticity check only; it does not verify order ownership, amount, state transitions, or replay. */
+function verifyMidtransNotificationSignature(notification, serverKey) {
+  if (!notification || typeof notification !== 'object' || Array.isArray(notification) ||
+      typeof serverKey !== 'string' || !serverKey ||
+      typeof notification.order_id !== 'string' ||
+      typeof notification.status_code !== 'string' ||
+      typeof notification.gross_amount !== 'string' ||
+      typeof notification.signature_key !== 'string' || !/^[a-f\d]{128}$/iu.test(notification.signature_key)) {
+    return false;
+  }
+  const expected = createHash('sha512')
+    .update(notification.order_id + notification.status_code + notification.gross_amount + serverKey, 'utf8')
+    .digest();
+  const supplied = Buffer.from(notification.signature_key, 'hex');
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+}
 
 /** Notification endpoint factory. Must use only a sandbox status-inquiry client and durable dedupe repository. */
 export function createMidtransSandboxNotificationHandler({ serverKey, statusInquiry, webhookRepository } = {}) {
