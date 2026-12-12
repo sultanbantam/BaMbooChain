@@ -44,6 +44,7 @@ const DisclaimerPage = lazyWithRetry(() => import('./pages/DisclaimerPage'));
 const PrivacyPolicyPage = lazyWithRetry(() => import('./pages/PrivacyPolicyPage'));
 const DataDeletionPage = lazyWithRetry(() => import('./pages/DataDeletionPage'));
 const TermsOfServicePage = lazyWithRetry(() => import('./pages/TermsOfServicePage'));
+const RefundPolicyPage = lazyWithRetry(() => import('./pages/RefundPolicyPage'));
 const TransparencyPage = lazyWithRetry(() => import('./pages/TransparencyPage'));
 const ProfilePage = lazyWithRetry(() => import('./pages/ProfilePage'));
 const MembershipPage = lazyWithRetry(() => import('./pages/MembershipPage'));
@@ -225,6 +226,10 @@ const SEO_MAP = {
     title: 'Ketentuan Layanan (Terms of Service) - BaMbooChain',
     description: 'Syarat dan ketentuan penggunaan platform BaMbooChain, kepatuhan eksklusivitas ekosistem Pi, dan aturan slashing validator.'
   },
+  '/refund-policy': {
+    title: 'Kebijakan Pengembalian Dana (Refund Policy) - BambooChain',
+    description: 'Kebijakan resmi pengembalian dana (Refund Policy) untuk transaksi marketplace, pemesanan layanan, dan produk digital di BambooChain.'
+  },
   '/bambupedia': {
     title: 'Bambupedia - Pusat Pengetahuan & AI RAG',
     description: 'Akses database taksonomi bambu, pelacakan daur hidup tanaman, dan gunakan asisten AI BambooBot untuk riset terverifikasi.'
@@ -354,6 +359,7 @@ function App() {
             <Route path="/privacy" element={<PrivacyPolicyPage />} />
             <Route path="/data-deletion" element={<DataDeletionPage />} />
             <Route path="/terms" element={<TermsOfServicePage />} />
+            <Route path="/refund-policy" element={<RefundPolicyPage />} />
             <Route path="/transparency" element={<TransparencyPage />} />
             <Route path="/bamboochain/marketplace" element={<BcMarketplacePage />} />
             <Route path="/bamboochain/pre-order" element={<PreOrderPage />} />
