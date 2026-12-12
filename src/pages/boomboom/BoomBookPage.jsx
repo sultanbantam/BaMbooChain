@@ -41,7 +41,7 @@ import {
   settlePaymentSandboxInFirestore
 } from '../../services/boomboom/boomboomPilotService';
 import { MessageSquare, Share2, Copy, Check, Radio, ExternalLink } from 'lucide-react';
-import { startEngineDokuCheckout } from '../../services/paymentEngineClient';
+import { startEngineDokuCheckout, startDirectIpaymuCheckout } from '../../services/paymentEngineClient';
 import PaymentHistoryPanel from '../../components/PaymentHistoryPanel';
 
 const useIsMobile = () => {
@@ -347,6 +347,23 @@ const BoomBookPage = () => {
     }
 
     const activeCode = activeBooking.instantCode || regenerateInstantCode();
+
+    if (selectedPayment === 'IPAYMU_ENGINE') {
+      try {
+        const { checkout } = await startDirectIpaymuCheckout({
+          sourceModule: 'boomboom',
+          productId: 'BOOMBOOM-PASS-01',
+          sourceRecordId: activeBooking.currentTripId || activeCode,
+          quantity: 1,
+          returnPath: '/boomboom/book'
+        });
+        window.location.assign(checkout.redirectUrl);
+        return;
+      } catch (err) {
+        alert(err.message || 'Gagal memulai pembayaran iPaymu BoomBoom.');
+        return;
+      }
+    }
 
     if (selectedPayment === 'DOKU_ENGINE') {
       try {
@@ -1425,6 +1442,7 @@ const BoomBookPage = () => {
                       background: 'var(--bg-secondary, #ffffff)'
                     }}
                   >
+                    <option value="IPAYMU_ENGINE">iPaymu (VA, QRIS, E-Wallet & Retail)</option>
                     <option value="QRIS / Rupiah">QRIS Instant (Semua E-Wallet / Bank)</option>
                     <option value="Bank Transfer">Virtual Account / Transfer Bank Mandiri / BCA / BRI</option>
                     <option value="DOKU_ENGINE">DOKU Checkout (Adapter Siap — NEEDS_PRICING_CONFIG)</option>

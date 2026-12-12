@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { IpaymuCheckoutCard } from '../../components/IpaymuCheckoutButton';
 import {
   Building2, SlidersHorizontal, HardHat, HeartHandshake,
   Users, ShieldCheck, Sparkles, ChevronRight, Award,
@@ -302,6 +303,15 @@ export default function BangunInPage() {
             <BangunInAcademyAffiliate />
           )}
         </div>
+
+        <IpaymuCheckoutCard
+          title="Konsultasi & RAB BangunIn Konstruksi Bambu"
+          description="Pesan paket konsultasi teknis, audit legalitas, dan penyusunan RAB konstruksi bambu via iPaymu."
+          priceLabel="Rp 150.000"
+          sourceModule="bangunin"
+          productId="BANGUNIN-CONSULT"
+          returnPath="/bangunin"
+        />
 
       </div>
 

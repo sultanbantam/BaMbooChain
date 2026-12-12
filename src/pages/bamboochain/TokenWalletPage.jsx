@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { IpaymuCheckoutCard } from '../../components/IpaymuCheckoutButton';
 import { 
   Wallet, PieChart, FileText, Gift, History, Cpu, TrendingUp, 
   ArrowDownToLine, ArrowUpFromLine, Send, CheckCircle, Clock, ExternalLink,
@@ -2882,6 +2883,17 @@ const TokenWalletPage = () => {
           {activeTab === 'security' && <SecuritySettingsTab />}
           {activeTab === 'staking' && <StakingTab />}
           {activeTab === 'utility' && <TokenUtilityTab />}
+        </div>
+
+        <div style={{ marginTop: '24px' }}>
+          <IpaymuCheckoutCard
+            title="Paket Ekosistem 100 BMC (Token Wallet)"
+            description="Pembelian paket akses ekosistem 100 BMC secara resmi menggunakan Virtual Account, QRIS, atau E-Wallet via iPaymu."
+            priceLabel="Rp 50.000"
+            sourceModule="token_wallet"
+            productId="BMC-TOPUP-100"
+            returnPath="/bamboochain/token-wallet"
+          />
         </div>
  
       </div>

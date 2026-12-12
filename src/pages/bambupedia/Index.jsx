@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { IpaymuCheckoutCard } from '../../components/IpaymuCheckoutButton';
 import { Search, Send, BookOpen, Leaf, ChevronRight, Mic, Landmark, Wallet, ArrowRight, CheckCircle, MessageSquare, Sprout, UploadCloud, Bot } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { getAssetUrl } from '../../utils/assets';
@@ -984,6 +985,17 @@ const BambupediaPage = () => {
           </div>
         </div>
       )}
+
+      <div style={{ maxWidth: '1100px', margin: '24px auto 0', padding: '0 20px 40px' }}>
+        <IpaymuCheckoutCard
+          title="Akses Riset Bambupedia & BambuBot AI Pro"
+          description="Nikmati akses penuh database taksonomi bambu dan konsultasi AI RAG BambuBot dengan pembayaran instan iPaymu."
+          priceLabel="Rp 35.000"
+          sourceModule="bambupedia"
+          productId="BAMBUPEDIA-PRO"
+          returnPath="/bambupedia"
+        />
+      </div>
 
       <style>{`
         @keyframes bounce {

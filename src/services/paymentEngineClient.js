@@ -194,6 +194,39 @@ export async function startEngineDuitkuCheckout({ orderId, returnPath = '/', pay
   return data;
 }
 
+export async function startEngineIpaymuCheckout({ orderId, returnPath = '/' }) {
+  const authHeaders = await getAuthHeader();
+  const idempotencyKey = `ipm_${orderId}_${Date.now()}`;
+  const res = await fetch('/api/payment/engine-ipaymu-checkout', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': idempotencyKey,
+      ...authHeaders
+    },
+    body: JSON.stringify({ orderId, returnPath })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success || !data.redirectUrl) {
+    const err = new Error(data.error || 'Gagal membuat sesi pembayaran iPaymu.');
+    err.code = data.code || 'IPAYMU_CHECKOUT_FAILED';
+    throw err;
+  }
+  return data;
+}
+
+export async function startDirectIpaymuCheckout({
+  sourceModule,
+  productId,
+  sourceRecordId = null,
+  quantity = 1,
+  returnPath = '/'
+}) {
+  const order = await createEngineOrder({ sourceModule, productId, sourceRecordId, quantity });
+  const checkout = await startEngineIpaymuCheckout({ orderId: order.orderId, returnPath });
+  return { order, checkout };
+}
+
 export async function startEngineMidtransCheckout({ orderId }) {
   const authHeaders = await getAuthHeader();
   const res = await fetch('/api/payment/engine-midtrans-checkout', {

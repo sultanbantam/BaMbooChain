@@ -27,8 +27,31 @@ export const ALLOWED_ENGINE_MODULES = new Set([
   'cibarani_products',
   'academy',
   'boomboom',
-  'b2b_preorder'
+  'b2b_preorder',
+  'data_tools',
+  'plantation',
+  'token_wallet',
+  'bambupedia',
+  'cibarani_guano',
+  'bangunin',
+  'build'
 ]);
+
+const MODULE_DEFAULT_PRODUCTS = Object.freeze({
+  'DATA-TOOLS-PRO': { moduleCode: 'data_tools', name: 'Akses Data Tools & Dataset Bambu Pro', priceIdr: 50000 },
+  'PLANTATION-ADOPT-1': { moduleCode: 'plantation', name: 'Adopsi & Tanam 1 Rumpun Bambu', priceIdr: 25000 },
+  'PLANTATION-ADOPT-5': { moduleCode: 'plantation', name: 'Paket Kebun 5 Rumpun Bambu', priceIdr: 125000 },
+  'BMC-TOPUP-100': { moduleCode: 'token_wallet', name: 'Paket Ekosistem 100 BMC', priceIdr: 50000 },
+  'BMC-TOPUP-500': { moduleCode: 'token_wallet', name: 'Paket Ekosistem 500 BMC', priceIdr: 250000 },
+  'BAMBUPEDIA-PRO': { moduleCode: 'bambupedia', name: 'Akses Riset Bambupedia & BambuBot Pro', priceIdr: 35000 },
+  'GUANO-CIPOR-5KG': { moduleCode: 'cibarani_guano', name: 'Pupuk Organik Cibarani Guano 5 Kg', priceIdr: 75000 },
+  'GUANO-CIPOR-25KG': { moduleCode: 'cibarani_guano', name: 'Pupuk Organik Cibarani Guano 25 Kg', priceIdr: 325000 },
+  'BANGUNIN-CONSULT': { moduleCode: 'bangunin', name: 'Konsultasi & RAB BangunIn Konstruksi Bambu', priceIdr: 150000 },
+  'BUILD-DESIGN-PKG': { moduleCode: 'build', name: 'Paket Desain & Pra-Konstruksi Bambu', priceIdr: 250000 },
+  'PKG-WEEKEND-01': { moduleCode: 'cibarani_booking', name: 'Paket Wisata Edukasi Cibarani Weekend', priceIdr: 1000000 },
+  'CBR-PROD-01': { moduleCode: 'cibarani_products', name: 'Produk Kerajinan & Olahan Bambu Cibarani', priceIdr: 150000 },
+  'BOOMBOOM-PASS-01': { moduleCode: 'boomboom', name: 'Voucher Perjalanan BoomBoom Mobility', priceIdr: 25000 }
+});
 
 const NON_PAYABLE_STATES = new Set([
   PAYMENT_STATES.PAID,
@@ -343,6 +366,19 @@ export async function createEngineOrder({
           };
         }
       }
+    }
+
+    if (!prod && MODULE_DEFAULT_PRODUCTS[productId] && MODULE_DEFAULT_PRODUCTS[productId].moduleCode === sourceModule) {
+      const def = MODULE_DEFAULT_PRODUCTS[productId];
+      prod = {
+        productId,
+        moduleCode: def.moduleCode,
+        sourceRecordId: sourceRecordId || productId,
+        name: def.name,
+        priceIdr: def.priceIdr,
+        currency: 'IDR',
+        isActive: true
+      };
     }
 
     if (!prod || prod.isActive === false || prod.checkoutEnabled === false) {
