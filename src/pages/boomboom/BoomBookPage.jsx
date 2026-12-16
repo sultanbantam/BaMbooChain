@@ -41,7 +41,7 @@ import {
   settlePaymentSandboxInFirestore
 } from '../../services/boomboom/boomboomPilotService';
 import { MessageSquare, Share2, Copy, Check, Radio, ExternalLink } from 'lucide-react';
-import { startEngineDokuCheckout, startDirectIpaymuCheckout } from '../../services/paymentEngineClient';
+import { startEngineDokuCheckout, startDirectIpaymuCheckout, startDirectMidtransCheckout } from '../../services/paymentEngineClient';
 import PaymentHistoryPanel from '../../components/PaymentHistoryPanel';
 
 const useIsMobile = () => {
@@ -347,6 +347,22 @@ const BoomBookPage = () => {
     }
 
     const activeCode = activeBooking.instantCode || regenerateInstantCode();
+
+    if (selectedPayment === 'MIDTRANS_ENGINE') {
+      try {
+        const { checkout } = await startDirectMidtransCheckout({
+          sourceModule: 'boomboom',
+          productId: 'BOOMBOOM-PASS-01',
+          sourceRecordId: activeBooking.currentTripId || activeCode,
+          quantity: 1
+        });
+        window.location.assign(checkout.redirectUrl);
+        return;
+      } catch (err) {
+        alert(err.message || 'Gagal memulai pembayaran Midtrans BoomBoom.');
+        return;
+      }
+    }
 
     if (selectedPayment === 'IPAYMU_ENGINE') {
       try {
@@ -1442,6 +1458,7 @@ const BoomBookPage = () => {
                       background: 'var(--bg-secondary, #ffffff)'
                     }}
                   >
+                    <option value="MIDTRANS_ENGINE">Midtrans (VA, QRIS, GoPay, Kartu)</option>
                     <option value="IPAYMU_ENGINE">iPaymu (VA, QRIS, E-Wallet & Retail)</option>
                     <option value="QRIS / Rupiah">QRIS Instant (Semua E-Wallet / Bank)</option>
                     <option value="Bank Transfer">Virtual Account / Transfer Bank Mandiri / BCA / BRI</option>
