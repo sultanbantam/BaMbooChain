@@ -8,7 +8,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import EventRegistrationModal from '../../components/community/EventRegistrationModal';
 import SocialInteractions from '../../components/SocialInteractions';
-import { startEngineDokuCheckout, startDirectIpaymuCheckout } from '../../services/paymentEngineClient';
+import { startEngineDokuCheckout, startDirectIpaymuCheckout, startDirectMidtransCheckout } from '../../services/paymentEngineClient';
 import PaymentHistoryPanel from '../../components/PaymentHistoryPanel';
 
 const EventsPage = () => {
@@ -33,6 +33,24 @@ const EventsPage = () => {
       window.location.assign(checkout.redirectUrl);
     } catch (err) {
       setEventPayError(err.message || 'Gagal memulai pembayaran tiket DOKU.');
+    } finally {
+      setPayingEventId(null);
+    }
+  };
+
+  const handlePayEventMidtrans = async (ev) => {
+    setEventPayError('');
+    try {
+      setPayingEventId(`mid_${ev.id}`);
+      const { checkout } = await startDirectMidtransCheckout({
+        sourceModule: 'events',
+        productId: ev.id,
+        sourceRecordId: ev.id,
+        quantity: 1
+      });
+      window.location.assign(checkout.redirectUrl);
+    } catch (err) {
+      setEventPayError(err.message || 'Gagal memulai pembayaran tiket Midtrans.');
     } finally {
       setPayingEventId(null);
     }
@@ -646,6 +664,27 @@ const EventsPage = () => {
 
                 {event.isPaid && Number(String(event.ticketPrice || '').replace(/[^0-9]/g, '')) > 0 && (
                   <>
+                    <button
+                      type="button"
+                      disabled={payingEventId === `mid_${event.id}`}
+                      onClick={() => handlePayEventMidtrans(event)}
+                      style={{
+                        width: '100%',
+                        padding: '10px 14px',
+                        marginBottom: '8px',
+                        backgroundColor: '#059669',
+                        color: 'white',
+                        border: 'none',
+                        borderRadius: '10px',
+                        fontWeight: 'bold',
+                        fontSize: '0.85rem',
+                        cursor: payingEventId === `mid_${event.id}` ? 'not-allowed' : 'pointer'
+                      }}
+                    >
+                      {payingEventId === `mid_${event.id}`
+                        ? 'Menyiapkan Midtrans Checkout...'
+                        : `Bayar Tiket via Midtrans (Rp ${Number(String(event.ticketPrice).replace(/[^0-9]/g, '')).toLocaleString('id-ID')})`}
+                    </button>
                     <button
                       type="button"
                       disabled={payingEventId === `ipm_${event.id}`}

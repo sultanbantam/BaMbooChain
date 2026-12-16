@@ -11,7 +11,7 @@ import { getPublicProductionOrigin } from '../../utils/shareUrl';
 import { useArticles } from '../../hooks/useFirestoreQueries';
 import { getAssetUrl } from '../../utils/assets';
 import { createKnowledgeItem } from '../../utils/knowledgeService';
-import { startEngineDokuCheckout, startDirectIpaymuCheckout } from '../../services/paymentEngineClient';
+import { startEngineDokuCheckout, startDirectIpaymuCheckout, startDirectMidtransCheckout } from '../../services/paymentEngineClient';
 import PaymentHistoryPanel from '../../components/PaymentHistoryPanel';
 
 const compressImage = (base64Str, maxWidth = 800, maxHeight = 800, quality = 0.6) => {
@@ -1690,6 +1690,24 @@ const AcademyPage = () => {
                       </a>
                     ) : course.isPaid && Number(course.priceIdr ?? course.price ?? 0) > 0 ? (
                       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        <button
+                          onClick={async () => {
+                            try {
+                              const { checkout } = await startDirectMidtransCheckout({
+                                sourceModule: 'academy',
+                                productId: course.id,
+                                sourceRecordId: course.id,
+                                quantity: 1
+                              });
+                              window.location.assign(checkout.redirectUrl);
+                            } catch (err) {
+                              alert(err.message || 'Gagal memulai pembayaran kursus Midtrans.');
+                            }
+                          }}
+                          style={{ background: '#059669', color: 'white', border: 'none', padding: '8px 14px', borderRadius: '20px', fontSize: '0.82rem', fontWeight: 'bold', cursor: 'pointer' }}
+                        >
+                          Midtrans (Rp {Number(course.priceIdr ?? course.price).toLocaleString('id-ID')})
+                        </button>
                         <button
                           onClick={async () => {
                             try {

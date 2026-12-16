@@ -7,7 +7,7 @@ import {
 import CibaraniNavHeader from '../../components/cibarani/CibaraniNavHeader';
 import { useCibaraniStore } from '../../services/cibarani/cibaraniStore';
 import { useAuth } from '../../context/AuthContext';
-import { startEngineDokuCheckout, startDirectIpaymuCheckout } from '../../services/paymentEngineClient';
+import { startEngineDokuCheckout, startDirectIpaymuCheckout, startDirectMidtransCheckout } from '../../services/paymentEngineClient';
 import PaymentHistoryPanel from '../../components/PaymentHistoryPanel';
 
 const CibaraniBookingPage = () => {
@@ -57,6 +57,16 @@ const CibaraniBookingPage = () => {
     try {
       setLoading(true);
       const res = createBooking(formData, user);
+      if (formData.paymentMethod === 'MIDTRANS_CHECKOUT') {
+        const { checkout } = await startDirectMidtransCheckout({
+          sourceModule: 'cibarani_booking',
+          productId: formData.packageId || 'PKG-WEEKEND-01',
+          sourceRecordId: res.bookingCode || res.id,
+          quantity: Number(formData.participantsCount) || 1
+        });
+        window.location.assign(checkout.redirectUrl);
+        return;
+      }
       if (formData.paymentMethod === 'IPAYMU_CHECKOUT') {
         const { checkout } = await startDirectIpaymuCheckout({
           sourceModule: 'cibarani_booking',
@@ -419,8 +429,31 @@ const CibaraniBookingPage = () => {
                   gap: '10px',
                   padding: '14px',
                   borderRadius: '14px',
-                  border: formData.paymentMethod === 'DOKU_CHECKOUT' ? '2px solid #047857' : '1px solid var(--border-color, #cbd5e1)',
-                  background: formData.paymentMethod === 'DOKU_CHECKOUT' ? 'rgba(4, 120, 87, 0.08)' : 'var(--bg-secondary, #f8fafc)',
+                  border: formData.paymentMethod === 'MIDTRANS_CHECKOUT' ? '2px solid #059669' : '1px solid var(--border-color, #cbd5e1)',
+                  background: formData.paymentMethod === 'MIDTRANS_CHECKOUT' ? 'rgba(5, 150, 105, 0.08)' : 'var(--bg-secondary, #f8fafc)',
+                  cursor: 'pointer'
+                }}>
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    value="MIDTRANS_CHECKOUT"
+                    checked={formData.paymentMethod === 'MIDTRANS_CHECKOUT'}
+                    onChange={() => setFormData({ ...formData, paymentMethod: 'MIDTRANS_CHECKOUT' })}
+                  />
+                  <div>
+                    <div style={{ fontWeight: '800', fontSize: '0.86rem' }}>Midtrans Checkout</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted, #64748b)' }}>VA, QRIS, GoPay, Kartu</div>
+                  </div>
+                </label>
+
+                <label style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  padding: '14px',
+                  borderRadius: '14px',
+                  border: formData.paymentMethod === 'IPAYMU_CHECKOUT' ? '2px solid #2563eb' : '1px solid var(--border-color, #cbd5e1)',
+                  background: formData.paymentMethod === 'IPAYMU_CHECKOUT' ? 'rgba(37, 99, 235, 0.08)' : 'var(--bg-secondary, #f8fafc)',
                   cursor: 'pointer'
                 }}>
                   <input

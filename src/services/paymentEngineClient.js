@@ -246,6 +246,17 @@ export async function startEngineMidtransCheckout({ orderId }) {
   return data;
 }
 
+export async function startDirectMidtransCheckout({
+  sourceModule,
+  productId,
+  sourceRecordId = null,
+  quantity = 1
+}) {
+  const order = await createEngineOrder({ sourceModule, productId, sourceRecordId, quantity });
+  const checkout = await startEngineMidtransCheckout({ orderId: order.orderId });
+  return { order, checkout };
+}
+
 export async function fetchEngineShipmentTracking({ orderId }) {
   const authHeaders = await getAuthHeader();
   const res = await fetch(`/api/payment/engine-shipment-track?orderId=${encodeURIComponent(orderId)}`, {
