@@ -193,9 +193,14 @@ const AuthModal = () => {
   };
 
   const handleOAuth = async (provider) => {
+    const cleanRef = String(referralCode || '').trim();
+    if (cleanRef) {
+      localStorage.setItem('kodiba_referral_code', cleanRef);
+    }
+
     if (provider === 'Google') {
       setIsGoogleLoading(true);
-      const success = await loginWithGoogle();
+      const success = await loginWithGoogle(cleanRef);
       setIsGoogleLoading(false);
       if (success) {
         closeModal();
@@ -206,7 +211,7 @@ const AuthModal = () => {
 
     if (provider === 'Facebook') {
       setIsFacebookLoading(true);
-      const success = await loginWithFacebook();
+      const success = await loginWithFacebook(cleanRef);
       setIsFacebookLoading(false);
       if (success) {
         closeModal();
@@ -439,11 +444,30 @@ const AuthModal = () => {
           {/* Social Logins */}
           {activeTab !== 'forgot' && step === 1 && (
             <>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', margin: '24px 0' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', margin: '24px 0 14px' }}>
                 <div style={{ flex: 1, height: '1px', background: '#e9ecef' }}></div>
                 <div style={{ fontSize: '0.8rem', color: '#adb5bd', textTransform: 'uppercase', letterSpacing: '1px' }}>Atau</div>
                 <div style={{ flex: 1, height: '1px', background: '#e9ecef' }}></div>
               </div>
+
+              {activeTab === 'login' && (
+                <div style={{ position: 'relative', marginBottom: '12px' }}>
+                  <Award size={16} color="var(--text-muted)" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
+                  <input
+                    type="text"
+                    placeholder="Kode Referral (Opsional, untuk pengguna baru Google/FB)"
+                    value={referralCode}
+                    onChange={e => setReferralCode(e.target.value)}
+                    style={{ width: '100%', padding: '10px 10px 10px 36px', borderRadius: '10px', border: '1px solid var(--border-color)', background: 'var(--bg-color)', color: 'var(--text-main)', fontSize: '0.84rem' }}
+                  />
+                </div>
+              )}
+
+              {activeTab === 'signup' && (
+                <p style={{ margin: '0 0 12px', fontSize: '0.76rem', color: 'var(--text-muted)', textAlign: 'center' }}>
+                  Kode referral yang diisi di atas otomatis berlaku saat daftar via Google atau Facebook.
+                </p>
+              )}
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <button

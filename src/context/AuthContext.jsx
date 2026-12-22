@@ -134,7 +134,7 @@ export const isUserKycVerified = (u) => {
   );
 };
 
-const ensureFirebaseUserProfile = async (fbUser) => {
+const ensureFirebaseUserProfile = async (fbUser, explicitReferralCode = '') => {
   const userDocRef = doc(db, "users", fbUser.uid);
   const userDoc = await getDoc(userDocRef);
 
@@ -143,7 +143,20 @@ const ensureFirebaseUserProfile = async (fbUser) => {
     profileData = { id: userDoc.id, ...userDoc.data() };
   } else {
     profileData = buildFirebaseUserProfile(fbUser);
+    const urlRef = new URLSearchParams(window.location.search || window.location.hash.split('?')[1] || '').get('ref');
+    const pendingRef = String(
+      explicitReferralCode ||
+      localStorage.getItem('kodiba_referral_code') ||
+      urlRef ||
+      ''
+    ).trim();
+    if (pendingRef && pendingRef.toLowerCase() !== String(profileData.username || '').toLowerCase()) {
+      profileData.referredBy = pendingRef;
+    }
     await setDoc(userDocRef, profileData);
+    if (pendingRef) {
+      localStorage.removeItem('kodiba_referral_code');
+    }
   }
 
   // Ensure Admin accounts automatically have admin role and verified KYC status
@@ -686,7 +699,11 @@ export const AuthProvider = ({ children }) => {
       }
   };
 
-  const loginWithGoogle = async () => {
+  const loginWithGoogle = async (referralCodeInput = '') => {
+    const cleanRef = String(referralCodeInput || '').trim();
+    if (cleanRef) {
+      localStorage.setItem('kodiba_referral_code', cleanRef);
+    }
     // 1. NATIVE ANDROID/IOS CAPACITOR FLOW (Native Google Play Services + Firebase Credential Bridge)
     if (Capacitor.isNativePlatform()) {
       try {
@@ -702,7 +719,7 @@ export const AuthProvider = ({ children }) => {
         const credential = GoogleAuthProvider.credential(idToken);
         const userCredential = await signInWithCredential(auth, credential);
 
-        const userData = await ensureFirebaseUserProfile(userCredential.user);
+        const userData = await ensureFirebaseUserProfile(userCredential.user, cleanRef);
         setUser(userData);
         setIsAuthenticated(true);
         localStorage.setItem('yayasan_user', JSON.stringify(userData));
@@ -740,7 +757,7 @@ export const AuthProvider = ({ children }) => {
       }
 
       const result = await signInWithPopup(auth, googleProvider);
-      const userData = await ensureFirebaseUserProfile(result.user);
+      const userData = await ensureFirebaseUserProfile(result.user, cleanRef);
       setUser(userData);
       setIsAuthenticated(true);
       localStorage.setItem('yayasan_user', JSON.stringify(userData));
@@ -767,7 +784,11 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const loginWithFacebook = async () => {
+  const loginWithFacebook = async (referralCodeInput = '') => {
+    const cleanRef = String(referralCodeInput || '').trim();
+    if (cleanRef) {
+      localStorage.setItem('kodiba_referral_code', cleanRef);
+    }
     const facebookProvider = new FacebookAuthProvider();
     facebookProvider.addScope('email');
     facebookProvider.addScope('public_profile');
@@ -786,7 +807,7 @@ export const AuthProvider = ({ children }) => {
       }
 
       const result = await signInWithPopup(auth, facebookProvider);
-      const userData = await ensureFirebaseUserProfile(result.user);
+      const userData = await ensureFirebaseUserProfile(result.user, cleanRef);
       setUser(userData);
       setIsAuthenticated(true);
       localStorage.setItem('yayasan_user', JSON.stringify(userData));
